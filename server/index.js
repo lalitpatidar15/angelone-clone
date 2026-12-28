@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
@@ -18,9 +17,13 @@ import {
   warmAngel,
 } from './angelOne.js';
 
+// Hardcoded configuration (no .env required - works out of the box)
+const PORT = 4000;
+const JWT_SECRET = 'angelone-demo-secret-change-me';
+// MongoDB Atlas connection string (hardcoded - replace with your cluster URI)
+const MONGODB_URI = 'mongodb+srv://lalitpatidar1524_db_user:hlMKB1S8jcZ2tL6w@cluster0.g1leamc.mongodb.net/angelone?retryWrites=true&w=majority';
+
 const app = express();
-const PORT = process.env.PORT || 4000;
-const JWT_SECRET = process.env.JWT_SECRET || 'angelone-demo-secret-change-me';
 
 app.use(cors());
 app.use(express.json());

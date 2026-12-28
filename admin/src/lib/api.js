@@ -1,7 +1,10 @@
 import axios from 'axios';
 
+// Hardcoded API URL (no env vars required)
+const BASE_URL = 'https://server-gq2poakty-lalit-patidars-projects.vercel.app';
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:4000/api',
+  baseURL: BASE_URL + '/api',
 });
 
 api.interceptors.request.use((config) => {
