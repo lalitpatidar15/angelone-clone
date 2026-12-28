@@ -7,15 +7,24 @@ export default function Positions() {
   const [positions, setPositions] = useState([]);
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState(null);
 
-  const load = async () => {
-    setLoading(true);
+  // The server refreshes instrument LTPs from live market data before responding.
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await api.get('/admin/positions');
       setPositions(res.data.positions || []);
+      setLastUpdated(new Date());
     } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') load(true);
+    }, 10000);
+    return () => clearInterval(id);
+  }, []);
 
   const filtered = useMemo(() => {
     const s = q.toLowerCase();
@@ -35,14 +44,17 @@ export default function Positions() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Positions</h1>
-          <p className="page-sub">Monitor and control open positions across all clients.</p>
+          <p className="page-sub">
+            Monitor and control open positions across all clients. Live LTPs auto-refresh every 10 seconds
+            {lastUpdated ? ` · updated ${lastUpdated.toLocaleTimeString('en-IN')}` : ''}.
+          </p>
         </div>
         <div className="toolbar">
           <div className="search-input-wrap">
             <Search size={16} className="search-icon" />
             <input className="input" placeholder="Search client or symbol..." value={q} onChange={e => setQ(e.target.value)} />
           </div>
-          <button className="btn btn-outline" onClick={load}><RefreshCw size={15} /> Refresh</button>
+          <button className="btn btn-outline" onClick={() => load()}><RefreshCw size={15} /> Refresh</button>
         </div>
       </div>
 

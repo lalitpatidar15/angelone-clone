@@ -12,6 +12,8 @@ import {
   fetchYahooCandles,
   searchYahooScrips,
   syncInstrumentsFromYahoo,
+  ensureLiveInstruments,
+  LIVE_PRICE_TTL_MS,
 } from './marketData.js';
 import {
   getLiveQuote,
@@ -172,6 +174,21 @@ async function joinAdminTrades(db, trades) {
 function computePositionPnl(pos, ltp) {
   const diff = pos.side === 'LONG' ? (ltp - pos.avg_price) : (pos.avg_price - ltp);
   return diff * pos.qty;
+}
+
+/**
+ * Make sure instrument prices in MongoDB are live before we read them.
+ * - Replaces legacy/fake seeded rows with real Yahoo Finance data.
+ * - Refreshes stale stored quotes (older than LIVE_PRICE_TTL_MS).
+ * Never throws: if Yahoo Finance is down the stored values are served as-is.
+ */
+async function withLivePrices(db) {
+  try {
+    return await ensureLiveInstruments(db, { maxAgeMs: LIVE_PRICE_TTL_MS });
+  } catch (e) {
+    console.warn('[live-prices]', e.message || e);
+    return null;
+  }
 }
 
 /* --------------------------------- health --------------------------------- */
@@ -408,10 +425,13 @@ app.use('/api', async (req, res, next) => {
 // Symbols / names / prices come from the instruments collection, which is
 // populated from the NSE NIFTY 50 list + Yahoo Finance (no hardcoded list).
 app.get('/api/market/instruments', async (req, res) => {
+  // Public read-only route used by the mobile app (symbols + live prices).
   try {
     const q = String(req.query.q || '').trim();
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 200);
     const col = req.db.collection('instruments');
+    // Refresh stored prices from live market data (throttled by TTL).
+    await withLivePrices(req.db);
     let rows;
     if (q) {
       const rx = new RegExp(escapeRegex(q), 'i');
@@ -460,6 +480,7 @@ app.get('/api/me', auth, async (req, res) => {
 app.get('/api/instruments', auth, async (req, res) => {
   const q = (req.query.q || '').toString().trim();
   const instruments = req.db.collection('instruments');
+  await withLivePrices(req.db);
   let rows;
   if (q) {
     const rx = new RegExp(escapeRegex(q), 'i');
@@ -479,6 +500,7 @@ app.get('/api/instruments/:id', auth, async (req, res) => {
 /* -------------------------------- Watchlist ------------------------------- */
 
 app.get('/api/watchlist', auth, async (req, res) => {
+  await withLivePrices(req.db);
   const watches = await req.db
     .collection('watchlist')
     .find({ user_id: req.user.id }, NO_ID)
@@ -526,6 +548,8 @@ app.get('/api/funds', auth, async (req, res) => {
 });
 
 async function portfolioSummary(db, userId) {
+  // Live LTPs for holdings / positions valuation.
+  await withLivePrices(db);
   const [holdingRows, positionRows] = await Promise.all([
     db.collection('holdings').find({ user_id: userId, qty: { $gt: 0 } }, NO_ID).toArray(),
     db.collection('positions').find({ user_id: userId, status: 'OPEN' }, NO_ID).toArray(),
@@ -1014,6 +1038,7 @@ app.get('/api/admin/orders', auth, adminOnly, async (req, res) => {
 
 app.get('/api/admin/positions', auth, adminOnly, async (req, res) => {
   const db = req.db;
+  await withLivePrices(db);
   const rows = await db.collection('positions').find({ status: 'OPEN' }, NO_ID).sort({ updated_at: -1 }).toArray();
   const [imap, umap] = await Promise.all([
     instrumentMap(db, rows.map((p) => p.instrument_id)),
@@ -1042,8 +1067,20 @@ app.get('/api/admin/trades', auth, adminOnly, async (req, res) => {
 });
 
 app.get('/api/admin/instruments', auth, adminOnly, async (req, res) => {
+  // Always serve live prices: refreshes stale stored quotes from Yahoo Finance
+  // (throttled by LIVE_PRICE_TTL_MS) and migrates legacy fake seed rows.
+  const live = await withLivePrices(req.db);
   const rows = await req.db.collection('instruments').find({}, NO_ID).sort({ symbol: 1 }).toArray();
-  res.json({ instruments: rows });
+  const marketState = rows.find((r) => r.market_state)?.market_state || null;
+  res.json({
+    instruments: rows,
+    count: rows.length,
+    source: 'yahoo_finance',
+    market_state: marketState,
+    live_refreshed: !!(live && !live.skipped),
+    live_updated_at: rows.reduce((max, r) => (r.updated_at && r.updated_at > max ? r.updated_at : max), '') || null,
+    ts: new Date().toISOString(),
+  });
 });
 
 // Refresh the instrument universe + prices from NSE / Yahoo Finance.

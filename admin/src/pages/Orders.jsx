@@ -17,17 +17,27 @@ export default function Orders() {
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
+  const [lastUpdated, setLastUpdated] = useState(null);
 
-  const load = async () => {
-    setLoading(true);
+  // Instruments carry live market prices from the server (refreshed on each poll),
+  // so the instrument dropdown and Estimated Value stay current while trading.
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [o, u, i] = await Promise.all([api.get('/admin/orders'), api.get('/admin/users'), api.get('/admin/instruments')]);
       setOrders(o.data.orders || []);
       setUsers((u.data.users || []).filter(x => x.role !== 'admin'));
       setInstruments(i.data.instruments || []);
+      setLastUpdated(new Date());
     } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') load(true);
+    }, 10000);
+    return () => clearInterval(id);
+  }, []);
 
   const filtered = useMemo(() => {
     const s = q.toLowerCase();
@@ -47,7 +57,7 @@ export default function Orders() {
       const payload = { ...form, qty: Number(form.qty), price: form.type === 'LIMIT' ? Number(form.price) : undefined };
       await api.post('/admin/orders/place', payload);
       setShow(false); setForm(empty); setMsg('Order placed successfully.');
-      load();
+      load(true);
     } catch (e) {
       setErr(e?.response?.data?.error || 'Failed to place order');
     } finally { setSaving(false); }
@@ -58,7 +68,10 @@ export default function Orders() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Orders</h1>
-          <p className="page-sub">Monitor and place orders across client accounts.</p>
+          <p className="page-sub">
+            Monitor and place orders across client accounts. Live instrument prices refresh every 10 seconds
+            {lastUpdated ? ` · updated ${lastUpdated.toLocaleTimeString('en-IN')}` : ''}.
+          </p>
         </div>
         <div className="toolbar">
           <div className="search-input-wrap">
@@ -72,7 +85,7 @@ export default function Orders() {
             <option value="CANCELLED">Cancelled</option>
             <option value="REJECTED">Rejected</option>
           </select>
-          <button className="btn btn-outline" onClick={load}><RefreshCw size={15} /> Refresh</button>
+          <button className="btn btn-outline" onClick={() => load()}><RefreshCw size={15} /> Refresh</button>
           <button className="btn btn-primary" onClick={() => { setErr(''); setShow(true); }}><Plus size={16} /> Place Order</button>
         </div>
       </div>

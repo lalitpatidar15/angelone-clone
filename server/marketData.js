@@ -226,6 +226,7 @@ export async function fetchYahooQuote(symbol) {
     low52: meta.fiftyTwoWeekLow ?? null,
     currency: meta.currency || 'INR',
     exchangeName: meta.exchangeName || '',
+    market_state: meta.marketState || null,
     timestamp: meta.regularMarketTime
       ? new Date(meta.regularMarketTime * 1000).toISOString()
       : new Date().toISOString(),
@@ -248,6 +249,7 @@ function instrumentFromQuote(item, quote, now) {
     lot_size: 1,
     source: 'yahoo_finance',
     yahoo_symbol: quote.yahooSymbol,
+    market_state: quote.market_state || null,
     updated_at: now,
   };
 }
@@ -293,25 +295,23 @@ export async function fetchYahooInstruments({ limit = 50, etfLimit = 6 } = {}) {
 export async function syncInstrumentsFromYahoo(db, options = {}) {
   const incoming = await fetchYahooInstruments(options);
   const col = db.collection('instruments');
-  const existing = await col.find({}, { projection: { _id: 0, id: 1, symbol: 1 } }).toArray();
-  const bySymbol = new Map(existing.map((r) => [r.symbol, r]));
 
   let inserted = 0;
   let updated = 0;
   for (const inst of incoming) {
-    const ex = bySymbol.get(inst.symbol);
     const { symbol, ...fields } = inst;
-    if (ex) {
-      await col.updateOne({ id: ex.id }, { $set: fields });
-      updated++;
-    } else {
-      await col.insertOne({
-        id: randomUUID(),
-        ...inst,
-        created_at: fields.updated_at,
-      });
-      inserted++;
-    }
+    // Atomic upsert by symbol keeps the existing `id` (so watchlists /
+    // holdings / orders stay valid) and avoids duplicate rows on concurrent syncs.
+    const res = await col.updateOne(
+      { symbol },
+      {
+        $set: fields,
+        $setOnInsert: { id: randomUUID(), symbol, created_at: fields.updated_at },
+      },
+      { upsert: true },
+    );
+    if (res.upsertedCount) inserted++;
+    else updated++;
   }
   return { total: incoming.length, inserted, updated, source: 'yahoo_finance', symbols: incoming.map((i) => i.symbol) };
 }
@@ -350,6 +350,7 @@ export async function fetchYahooQuotes(symbols) {
       high52: quote.high52,
       low52: quote.low52,
       source: 'yahoo_finance',
+      market_state: quote.market_state || null,
       ts: quote.timestamp,
     };
   }
@@ -367,6 +368,7 @@ export async function fetchYahooIndices() {
         value: q.ltp,
         change: q.change,
         change_pct: q.change_pct,
+        market_state: q.market_state || null,
         source: 'yahoo_finance',
       };
     }),
@@ -443,4 +445,185 @@ export async function fetchYahooCandles(symbol, rangeInput = '1D') {
     source: 'yahoo_finance',
     ts: new Date().toISOString(),
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/*                        LIVE PRICE REFRESH (database)                       */
+/* -------------------------------------------------------------------------- */
+
+/** How long a stored DB quote is considered fresh before Yahoo is queried again. */
+export const LIVE_PRICE_TTL_MS = 8000;
+
+// Per-process lock so concurrent requests share one Yahoo refresh / sync.
+const liveRefresh = (globalThis.__angeloneLiveRefresh ??= { promise: null, ensure: null });
+
+function chunkArray(arr, size) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Refresh the stored quote fields (ltp/open/high/low/close/change_pct/volume)
+ * of every instrument in MongoDB from live Yahoo Finance data.
+ *
+ * - Does nothing when the newest stored quote is younger than `maxAgeMs`
+ *   (so polling clients never hammer Yahoo).
+ * - Concurrent callers share the same in-flight promise.
+ * - Returns `{ updated, failed, total, skipped, at }`.
+ */
+export async function refreshInstrumentsLive(db, { maxAgeMs = LIVE_PRICE_TTL_MS, force = false } = {}) {
+  if (liveRefresh.promise) return liveRefresh.promise;
+
+  const col = db.collection('instruments');
+  if (!force) {
+    const latest = await col
+      .find({ updated_at: { $exists: true } }, { projection: { _id: 0, updated_at: 1 } })
+      .sort({ updated_at: -1 })
+      .limit(1)
+      .toArray();
+    const latestMs = latest[0]?.updated_at ? Date.parse(latest[0].updated_at) : 0;
+    if (latestMs && Date.now() - latestMs < maxAgeMs) {
+      return { updated: 0, failed: 0, skipped: true, at: latest[0].updated_at };
+    }
+  }
+
+  liveRefresh.promise = (async () => {
+    const rows = await col
+      .find({ source: { $ne: 'unlisted' } }, { projection: { _id: 0, id: 1, symbol: 1 } })
+      .toArray();
+    if (!rows.length) return { updated: 0, failed: 0, total: 0, skipped: true };
+
+    const symbols = rows.map((r) => String(r.symbol || '').trim().toUpperCase()).filter(Boolean);
+    const quotes = {};
+    for (const part of chunkArray([...new Set(symbols)], 40)) {
+      const res = await fetchYahooQuotes(part);
+      Object.assign(quotes, res.quotes);
+    }
+
+    const now = new Date().toISOString();
+    const ops = [];
+    let failed = 0;
+    for (const row of rows) {
+      const q = quotes[String(row.symbol || '').trim().toUpperCase()];
+      if (!q || !(Number(q.ltp) > 0)) {
+        failed++;
+        continue;
+      }
+      ops.push({
+        updateOne: {
+          filter: { id: row.id },
+          update: {
+            $set: {
+              ltp: Number(q.ltp),
+              open: Number(q.open),
+              high: Number(q.high),
+              low: Number(q.low),
+              close: Number(q.close),
+              change_pct: Number(Number(q.change_pct || 0).toFixed(2)),
+              volume: Number(q.volume || 0),
+              source: 'yahoo_finance',
+              market_state: q.market_state || null,
+              updated_at: now,
+            },
+          },
+        },
+      });
+    }
+    if (ops.length) await col.bulkWrite(ops, { ordered: false });
+    return { updated: ops.length, failed, total: rows.length, at: now };
+  })().finally(() => {
+    liveRefresh.promise = null;
+  });
+
+  return liveRefresh.promise;
+}
+
+/**
+ * Guarantee that the instruments collection contains REAL, fresh market data:
+ *
+ * 1. Empty database or legacy rows (old hardcoded seed rows without a Yahoo
+ *    `source` / `updated_at`) -> full sync from NSE NIFTY 50 + NSE ETF lists
+ *    and Yahoo Finance quotes. This replaces any fake seeded prices in place
+ *    (keeping instrument ids so watchlists / holdings / orders stay valid) and
+ *    removes leftover unreferenced fake rows.
+ * 2. Otherwise -> refresh stale stored quotes from Yahoo Finance
+ *    (see `refreshInstrumentsLive`).
+ */
+export async function ensureLiveInstruments(db, { maxAgeMs = LIVE_PRICE_TTL_MS } = {}) {
+  if (liveRefresh.ensure) return liveRefresh.ensure;
+  if (liveRefresh.promise) {
+    await liveRefresh.promise.catch(() => {});
+    return refreshInstrumentsLive(db, { maxAgeMs });
+  }
+
+  liveRefresh.ensure = (async () => {
+    const col = db.collection('instruments');
+    // Rows from the old hardcoded seed have no updated_at / yahoo source.
+    const legacyQuery = {
+      $or: [
+        { updated_at: { $exists: false } },
+        { source: { $exists: false } },
+        { source: { $nin: ['yahoo_finance', 'unlisted'] } },
+      ],
+    };
+    const [total, legacy] = await Promise.all([
+      col.countDocuments(),
+      col.countDocuments(legacyQuery),
+    ]);
+
+    if (total === 0 || legacy > 0) {
+      try {
+        const sync = await syncInstrumentsFromYahoo(db);
+        // Deal with any legacy rows that were not part of the fetched universe.
+        const leftovers = await col
+          .find(legacyQuery, { projection: { _id: 0, id: 1, symbol: 1 } })
+          .toArray();
+        for (const row of leftovers) {
+          try {
+            const q = await fetchYahooQuote(row.symbol);
+            await col.updateOne(
+              { id: row.id },
+              {
+                $set: {
+                  name: q.name || row.symbol,
+                  exchange: 'NSE',
+                  ltp: q.ltp,
+                  open: q.open,
+                  high: q.high,
+                  low: q.low,
+                  close: q.close,
+                  change_pct: Number(q.change_pct.toFixed(2)),
+                  volume: q.volume,
+                  source: 'yahoo_finance',
+                  yahoo_symbol: q.yahooSymbol,
+                  market_state: q.market_state || null,
+                  updated_at: new Date().toISOString(),
+                },
+              },
+            );
+          } catch {
+            // Not available on Yahoo Finance -> remove fake row if nothing references it.
+            const [w, h, p, o, t] = await Promise.all([
+              db.collection('watchlist').countDocuments({ instrument_id: row.id }),
+              db.collection('holdings').countDocuments({ instrument_id: row.id }),
+              db.collection('positions').countDocuments({ instrument_id: row.id }),
+              db.collection('orders').countDocuments({ instrument_id: row.id }),
+              db.collection('trades').countDocuments({ instrument_id: row.id }),
+            ]);
+            if (w + h + p + o + t === 0) await col.deleteOne({ id: row.id });
+            else await col.updateOne({ id: row.id }, { $set: { source: 'unlisted', updated_at: new Date().toISOString() } });
+          }
+        }
+        return { ...sync, synced: true, migrated: legacy };
+      } catch (e) {
+        console.warn('[live] full instrument sync failed, falling back to quote refresh:', e.message || e);
+      }
+    }
+    return refreshInstrumentsLive(db, { maxAgeMs });
+  })().finally(() => {
+    liveRefresh.ensure = null;
+  });
+
+  return liveRefresh.ensure;
 }

@@ -1,38 +1,79 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../lib/api';
 import { fmtINR, pnlClass } from '../utils/format';
-import { Search, RefreshCw, Globe, Pencil } from 'lucide-react';
+import { Search, RefreshCw, Globe, Pencil, Activity } from 'lucide-react';
+
+const POLL_MS = 10000;
 
 export default function Instruments() {
   const [params] = useSearchParams();
   const [instruments, setInstruments] = useState([]);
+  const [meta, setMeta] = useState({ market_state: null, source: 'yahoo_finance' });
   const [q, setQ] = useState(params.get('q') || '');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState(null);
   const [edit, setEdit] = useState(null); // { instrument, ltp }
   const [saving, setSaving] = useState(false);
   const [quote, setQuote] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const busyRef = useRef(false);
 
-  const load = async () => {
-    setLoading(true);
+  // Load live instruments from the server. The server refreshes stale stored
+  // prices from Yahoo Finance (Angel One SmartAPI when configured), so every
+  // poll returns current market prices during live market hours.
+  const load = async (silent = false) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    if (!silent) setLoading(true);
+    setRefreshing(true);
     try {
       const res = await api.get('/admin/instruments');
       setInstruments(res.data.instruments || []);
-    } finally { setLoading(false); }
+      setMeta({
+        market_state: res.data.market_state || null,
+        source: res.data.source || 'yahoo_finance',
+      });
+      setLastUpdated(new Date());
+    } catch (e) {
+      if (!silent) setErr(e?.response?.data?.error || 'Failed to load instruments');
+    } finally {
+      busyRef.current = false;
+      setLoading(false);
+      setRefreshing(false);
+    }
   };
+
   useEffect(() => { load(); }, []);
   useEffect(() => { const pq = params.get('q'); if (pq) setQ(pq); }, [params]);
+
+  // Auto-refresh so prices keep changing live while the market is open.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') load(true);
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, []);
 
   const filtered = useMemo(() => {
     const s = q.toLowerCase().trim();
     if (!s) return instruments;
-    return instruments.filter(i => i.symbol.toLowerCase().includes(s) || i.name.toLowerCase().includes(s));
+    return instruments.filter(i => i.symbol.toLowerCase().includes(s) || (i.name || '').toLowerCase().includes(s));
   }, [instruments, q]);
 
-  const openEdit = async (inst) => {
+  const marketState = String(meta.market_state || '').toUpperCase();
+  const marketOpen = marketState === 'REGULAR' || marketState === 'PRE' || marketState === 'POST';
+  const statusLabel = marketOpen
+    ? `MARKET ${marketState === 'REGULAR' ? 'OPEN' : marketState}`
+    : marketState
+      ? `MARKET ${marketState}`
+      : 'AUTO-REFRESH ON';
+
+  const openEdit = (inst) => {
     setErr(''); setMsg(''); setQuote(null);
     setEdit({ instrument: inst, ltp: String(inst.ltp) });
   };
@@ -58,31 +99,58 @@ export default function Instruments() {
     setSaving(true); setErr('');
     try {
       await api.patch(`/admin/instruments/${edit.instrument.id}/ltp`, { ltp: Number(edit.ltp) });
-      setMsg(`LTP updated for ${edit.instrument.symbol}.`);
+      setMsg(`LTP updated for ${edit.instrument.symbol}. Live market refresh will keep tracking the exchange price.`);
       setEdit(null);
-      load();
+      load(true);
     } catch (e) {
       setErr(e?.response?.data?.error || 'Failed to update LTP');
     } finally { setSaving(false); }
+  };
+
+  // Force a full re-sync of symbols + prices from NSE / Yahoo Finance.
+  const syncUniverse = async () => {
+    setSyncing(true); setErr(''); setMsg('');
+    try {
+      const res = await api.post('/admin/instruments/sync');
+      setMsg(`Synced ${res.data.total} instruments from NSE / Yahoo Finance (${res.data.inserted} new, ${res.data.updated} updated).`);
+      await load(true);
+    } catch (e) {
+      setErr(e?.response?.data?.error || 'Failed to sync instruments');
+    } finally { setSyncing(false); }
   };
 
   return (
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Market & Instruments</h1>
-          <p className="page-sub">View instruments and update LTP. Live quote fetch uses the external market data API.</p>
+          <h1 className="page-title">Market &amp; Instruments</h1>
+          <p className="page-sub">
+            Real-time prices from Yahoo Finance (Angel One SmartAPI when configured). Prices auto-refresh every 10 seconds and keep changing while the market is live.
+          </p>
         </div>
         <div className="toolbar">
           <div className="search-input-wrap">
             <Search size={16} className="search-icon" />
             <input className="input" placeholder="Search symbol or company..." value={q} onChange={e => setQ(e.target.value)} />
           </div>
-          <button className="btn btn-outline" onClick={load}><RefreshCw size={15} /> Refresh</button>
+          <button className="btn btn-outline" onClick={() => load()} disabled={refreshing}><RefreshCw size={15} /> Refresh</button>
+          <button className="btn btn-outline" onClick={syncUniverse} disabled={syncing}><Globe size={15} /> {syncing ? 'Syncing...' : 'Sync Universe'}</button>
         </div>
       </div>
 
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16, fontSize: 12, color: '#556070', flexWrap: 'wrap' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 999, background: marketOpen ? '#eaf8f1' : '#fff7e6', color: marketOpen ? '#0a8a55' : '#b06a00', fontWeight: 700 }}>
+          <Activity size={13} /> {statusLabel}
+        </span>
+        <span>
+          {instruments.length} instruments · Source: {meta.source === 'yahoo_finance' ? 'Yahoo Finance' : meta.source}
+          {lastUpdated ? ` · updated ${lastUpdated.toLocaleTimeString('en-IN')}` : ''}
+        </span>
+        {refreshing && <span>· refreshing...</span>}
+      </div>
+
       {msg && <div style={{ marginBottom: 16, padding: '10px 14px', background: '#eaf8f1', color: '#0a8a55', border: '1px solid #cfead9', borderRadius: 6, fontSize: 13 }}>{msg}</div>}
+      {!msg && err && !edit && <div className="login-error" style={{ marginBottom: 16 }}>{err}</div>}
 
       <div className="card">
         <div className="table-wrap">
@@ -103,7 +171,7 @@ export default function Instruments() {
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan="11" className="empty">Loading instruments...</td></tr>}
+              {loading && <tr><td colSpan="11" className="empty">Loading live instruments...</td></tr>}
               {!loading && filtered.length === 0 && <tr><td colSpan="11" className="empty">No instruments found.</td></tr>}
               {filtered.map((i) => {
                 const up = Number(i.change_pct) >= 0;
@@ -113,12 +181,12 @@ export default function Instruments() {
                     <td style={{ color: '#556070' }}>{i.name}</td>
                     <td><span className="pill pill-gray">{i.exchange}</span></td>
                     <td className={`td-right num ${up ? 'pos' : 'neg'}`} style={{ fontWeight: 700 }}>₹{fmtINR(i.ltp)}</td>
-                    <td className={`td-right num ${up ? 'pos' : 'neg'}`}>{up ? '+' : ''}{Number(i.change_pct).toFixed(2)}%</td>
+                    <td className={`td-right num ${up ? 'pos' : 'neg'}`}>{up ? '+' : ''}{Number(i.change_pct || 0).toFixed(2)}%</td>
                     <td className="td-right num">₹{fmtINR(i.open)}</td>
                     <td className="td-right num">₹{fmtINR(i.high)}</td>
                     <td className="td-right num">₹{fmtINR(i.low)}</td>
                     <td className="td-right num">₹{fmtINR(i.close)}</td>
-                    <td className="td-right num">{Number(i.volume).toLocaleString('en-IN')}</td>
+                    <td className="td-right num">{Number(i.volume || 0).toLocaleString('en-IN')}</td>
                     <td className="td-right">
                       <button className="btn btn-outline btn-sm" onClick={() => openEdit(i)}><Pencil size={13} /> Update LTP</button>
                     </td>

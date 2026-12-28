@@ -109,7 +109,7 @@ export default function Login() {
 
           <div className="login-footer">
             This is a demo trading clone for educational purposes. Not affiliated with Angel One Ltd.
-            Market data shown may be simulated.
+            Market prices are fetched live from external market-data providers (Yahoo Finance / Angel One SmartAPI).
           </div>
         </div>
       </div>
