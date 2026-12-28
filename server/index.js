@@ -25,7 +25,28 @@ const MONGODB_URI = 'mongodb+srv://lalitpatidar1524_db_user:hlMKB1S8jcZ2tL6w@clu
 
 const app = express();
 
-app.use(cors({ origin: true }));
+const allowedOrigins = [
+  'https://server-gq2poakty-lalit-patidars-projects.vercel.app',
+  'https://admin-tdxu-exla3k0i9-lalit-patidars-projects.vercel.app',
+  'http://localhost:4000',
+  'http://127.0.0.1:4000',
+];
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow localhost for development, and specific Vercel domains for production
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
+    },
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true,
+  })
+);
 app.use(express.json());
 
 /* ------------------------------ auth helpers ------------------------------ */
