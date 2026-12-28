@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,7 +26,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_URL = 'https://apiconnect.angelone.in';
 const SCRIP_MASTER_URL =
   'https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json';
-const SCRIP_CACHE_FILE = path.join(__dirname, 'data', 'scrip-master.json');
+// Local dev: cache next to the server. On Vercel the project folder is
+// read-only, so the scrip master is cached in the writable /tmp directory
+// (survives while the serverless instance stays warm).
+const CACHE_DIR = process.env.VERCEL ? path.join(os.tmpdir(), 'angelone-cache') : path.join(__dirname, 'data');
+const SCRIP_CACHE_FILE = path.join(CACHE_DIR, 'scrip-master.json');
 const SCRIP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
 const LOGIN_RETRY_MS = 60 * 1000;

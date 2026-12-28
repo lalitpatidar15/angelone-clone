@@ -1,6 +1,8 @@
-﻿import db from './db.js';
-import bcrypt from 'bcryptjs';
+﻿import bcrypt from 'bcryptjs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { v4 as uuid } from 'uuid';
+import { connectDb, ensureIndexes, closeDb } from './db.js';
 
 const instruments = [
   // NIFTY / indices as pseudo instruments for display
@@ -26,37 +28,40 @@ const instruments = [
   { symbol: 'ONGC', name: 'Oil & Natural Gas Corp', exchange: 'NSE', segment: 'EQ', ltp: 274.85, open: 272.00, high: 277.40, low: 270.80, close: 271.90, change_pct: 1.08, volume: 18345210, lot_size: 1 },
 ];
 
-function seed() {
-  const existing = db.prepare('SELECT COUNT(*) as c FROM users').get();
-  if (existing.c > 0) {
+/**
+ * Insert demo data once (instruments, admin + demo user, watchlist, holdings,
+ * positions, ledger, settings). Idempotent: does nothing when users already
+ * exist. Uses a "seed_lock" document in settings so two serverless cold starts
+ * cannot seed twice at the same time.
+ */
+export async function seedIfNeeded(db) {
+  const users = db.collection('users');
+  const settings = db.collection('settings');
+
+  if ((await users.countDocuments()) > 0) {
     console.log('Seed skipped: data already exists');
-    return;
+    return false;
   }
 
-  const insertInstrument = db.prepare(`
-    INSERT INTO instruments (id, symbol, name, exchange, segment, ltp, open, high, low, close, change_pct, volume, lot_size)
-    VALUES (@id, @symbol, @name, @exchange, @segment, @ltp, @open, @high, @low, @close, @change_pct, @volume, @lot_size)
-  `);
-
-  const insertUser = db.prepare(`
-    INSERT INTO users (id, name, email, phone, client_id, password_hash, role, status, funds_available, funds_used)
-    VALUES (@id, @name, @email, @phone, @client_id, @password_hash, @role, @status, @funds_available, @funds_used)
-  `);
-
-  const insertWatch = db.prepare(`INSERT INTO watchlist (id, user_id, instrument_id, sort_order) VALUES (@id, @user_id, @instrument_id, @sort_order)`);
-  const insertLedger = db.prepare(`INSERT INTO ledger (id, user_id, type, amount, note, balance_after) VALUES (@id, @user_id, @type, @amount, @note, @balance_after)`);
-
-  const tx = db.transaction(() => {
-    const instrumentIds = [];
-    for (const ins of instruments) {
-      const id = uuid();
-      instrumentIds.push({ id, symbol: ins.symbol });
-      insertInstrument.run({ id, ...ins });
+  try {
+    await settings.insertOne({ key: 'seed_lock', value: new Date().toISOString() });
+  } catch (e) {
+    if (e?.code === 11000) {
+      console.log('Seed skipped: already seeded or in progress');
+      return false;
     }
+    throw e;
+  }
 
-    const adminId = uuid();
-    insertUser.run({
-      id: adminId,
+  try {
+    const now = new Date().toISOString();
+    const instrumentDocs = instruments.map((ins) => ({ id: uuid(), ...ins, created_at: now }));
+    await db.collection('instruments').insertMany(instrumentDocs);
+    const instrumentIds = instrumentDocs.map((d) => ({ id: d.id, symbol: d.symbol }));
+    const findInst = (sym) => instrumentIds.find((x) => x.symbol === sym);
+
+    const adminDoc = {
+      id: uuid(),
       name: 'Admin',
       email: 'admin@angelone.demo',
       phone: '9999999999',
@@ -66,12 +71,12 @@ function seed() {
       status: 'active',
       funds_available: 0,
       funds_used: 0,
-    });
+      created_at: now,
+    };
 
-    const userId = uuid();
     const startingFunds = 500000;
-    insertUser.run({
-      id: userId,
+    const userDoc = {
+      id: uuid(),
       name: 'Rahul Sharma',
       email: 'rahul@demo.com',
       phone: '9876543210',
@@ -81,41 +86,84 @@ function seed() {
       status: 'active',
       funds_available: startingFunds,
       funds_used: 0,
-    });
+      created_at: now,
+    };
+    await users.insertMany([adminDoc, userDoc]);
+    const userId = userDoc.id;
 
-    insertLedger.run({ id: uuid(), user_id: userId, type: 'CREDIT', amount: startingFunds, note: 'Initial funds credited', balance_after: startingFunds });
+    await db.collection('ledger').insertOne({
+      id: uuid(),
+      user_id: userId,
+      type: 'CREDIT',
+      amount: startingFunds,
+      note: 'Initial funds credited',
+      balance_after: startingFunds,
+      created_at: now,
+    });
 
     // Default watchlist for demo user
     const defaults = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'SBIN', 'TATAMOTORS', 'ITC'];
+    const watchDocs = [];
     defaults.forEach((sym, i) => {
-      const inst = instrumentIds.find(x => x.symbol === sym);
-      if (inst) insertWatch.run({ id: uuid(), user_id: userId, instrument_id: inst.id, sort_order: i });
+      const inst = findInst(sym);
+      if (inst) watchDocs.push({ id: uuid(), user_id: userId, instrument_id: inst.id, sort_order: i });
     });
+    if (watchDocs.length) await db.collection('watchlist').insertMany(watchDocs);
 
-    // Seed a sample holding and a position for realism
-    const reliance = instrumentIds.find(x => x.symbol === 'RELIANCE');
-    const tcs = instrumentIds.find(x => x.symbol === 'TCS');
-    const infy = instrumentIds.find(x => x.symbol === 'INFY');
+    // Sample holdings and a position for realism
+    const holdingsDocs = [];
+    const reliance = findInst('RELIANCE');
+    const tcs = findInst('TCS');
+    const infy = findInst('INFY');
     if (reliance) {
-      db.prepare(`INSERT INTO holdings (id, user_id, instrument_id, qty, avg_price) VALUES (?, ?, ?, ?, ?)`)
-        .run(uuid(), userId, reliance.id, 10, 2750.00);
+      holdingsDocs.push({ id: uuid(), user_id: userId, instrument_id: reliance.id, qty: 10, avg_price: 2750.00, created_at: now, updated_at: now });
     }
     if (tcs) {
-      db.prepare(`INSERT INTO holdings (id, user_id, instrument_id, qty, avg_price) VALUES (?, ?, ?, ?, ?)`)
-        .run(uuid(), userId, tcs.id, 5, 3980.00);
+      holdingsDocs.push({ id: uuid(), user_id: userId, instrument_id: tcs.id, qty: 5, avg_price: 3980.00, created_at: now, updated_at: now });
     }
+    if (holdingsDocs.length) await db.collection('holdings').insertMany(holdingsDocs);
+
     if (infy) {
-      db.prepare(`INSERT INTO positions (id, user_id, instrument_id, product, qty, avg_price, side, realized_pnl, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(uuid(), userId, infy.id, 'INTRADAY', 20, 1540.00, 'LONG', 0, 'OPEN');
+      await db.collection('positions').insertOne({
+        id: uuid(),
+        user_id: userId,
+        instrument_id: infy.id,
+        product: 'INTRADAY',
+        qty: 20,
+        avg_price: 1540.00,
+        side: 'LONG',
+        realized_pnl: 0,
+        status: 'OPEN',
+        created_at: now,
+        updated_at: now,
+      });
     }
 
     // default settings
-    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('market_open', 'true')`).run();
-    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('brokerage_flat', '20')`).run();
-  });
+    await settings.updateOne({ key: 'market_open' }, { $set: { value: 'true' } }, { upsert: true });
+    await settings.updateOne({ key: 'brokerage_flat' }, { $set: { value: '20' } }, { upsert: true });
+  } catch (e) {
+    // Release the lock so a later attempt can retry.
+    await settings.deleteOne({ key: 'seed_lock' }).catch(() => {});
+    throw e;
+  }
 
-  tx();
   console.log('Seed complete');
+  return true;
 }
 
-seed();
+// Allow running standalone: `npm run seed`
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  try {
+    const db = await connectDb();
+    await ensureIndexes(db);
+    await seedIfNeeded(db);
+    await closeDb();
+    process.exit(0);
+  } catch (e) {
+    console.error('Seed failed:', e.message || e);
+    await closeDb();
+    process.exit(1);
+  }
+}

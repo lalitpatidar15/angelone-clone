@@ -1,137 +1,112 @@
-﻿import Database from 'better-sqlite3';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+﻿import 'dotenv/config';
+import { MongoClient } from 'mongodb';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// The data folder (SQLite DB + Angel One scrip master cache) is git-ignored,
-// so make sure it exists on a fresh clone before opening the database.
-const dataDir = path.join(__dirname, 'data');
-fs.mkdirSync(dataDir, { recursive: true });
-const db = new Database(path.join(dataDir, 'angelone.db'));
+/**
+ * MongoDB connection (MongoDB Atlas in production, local MongoDB in dev).
+ *
+ * Set MONGODB_URI in server/.env, e.g.
+ *   mongodb+srv://user:pass@cluster0.xxxxx.mongodb.net/angelone?retryWrites=true&w=majority
+ * or locally
+ *   mongodb://127.0.0.1:27017/angelone
+ *
+ * The database name is taken from the URI path (or MONGODB_DB if set),
+ * defaulting to "angelone".
+ *
+ * The connection promise is cached on globalThis so serverless invocations
+ * (Vercel) reuse the same pool while the function instance stays warm.
+ */
 
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+const DEFAULT_URI = 'mongodb://127.0.0.1:27017/angelone';
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS users (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  email TEXT UNIQUE NOT NULL,
-  phone TEXT,
-  client_id TEXT UNIQUE NOT NULL,
-  password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'user', -- user | admin
-  status TEXT NOT NULL DEFAULT 'active', -- active | blocked
-  funds_available REAL NOT NULL DEFAULT 0,
-  funds_used REAL NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
+function getUri() {
+  return (process.env.MONGODB_URI || process.env.MONGO_URI || DEFAULT_URI).trim();
+}
 
-CREATE TABLE IF NOT EXISTS instruments (
-  id TEXT PRIMARY KEY,
-  symbol TEXT NOT NULL,
-  name TEXT NOT NULL,
-  exchange TEXT NOT NULL, -- NSE | BSE | NFO
-  segment TEXT NOT NULL, -- EQ | FNO
-  ltp REAL NOT NULL,
-  open REAL NOT NULL,
-  high REAL NOT NULL,
-  low REAL NOT NULL,
-  close REAL NOT NULL,
-  change_pct REAL NOT NULL,
-  volume INTEGER NOT NULL,
-  lot_size INTEGER NOT NULL DEFAULT 1
-);
+function resolveDbName(uri) {
+  if (process.env.MONGODB_DB) return process.env.MONGODB_DB;
+  try {
+    const normalized = uri.replace(/^mongodb\+srv:/i, 'mongodb:');
+    const name = new URL(normalized).pathname.replace(/^\//, '');
+    if (name) return decodeURIComponent(name);
+  } catch {
+    // ignore malformed URL - fall through to default
+  }
+  return 'angelone';
+}
 
-CREATE TABLE IF NOT EXISTS watchlist (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  instrument_id TEXT NOT NULL,
-  sort_order INTEGER NOT NULL DEFAULT 0,
-  UNIQUE(user_id, instrument_id),
-  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY(instrument_id) REFERENCES instruments(id) ON DELETE CASCADE
-);
+const cache = (globalThis.__angeloneMongo ??= { client: null, promise: null, uri: null });
 
-CREATE TABLE IF NOT EXISTS orders (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  instrument_id TEXT NOT NULL,
-  side TEXT NOT NULL, -- BUY | SELL
-  type TEXT NOT NULL, -- MARKET | LIMIT
-  product TEXT NOT NULL, -- INTRADAY | DELIVERY
-  qty INTEGER NOT NULL,
-  price REAL NOT NULL,
-  trigger_price REAL,
-  status TEXT NOT NULL, -- OPEN | EXECUTED | CANCELLED | REJECTED
-  filled_qty INTEGER NOT NULL DEFAULT 0,
-  avg_price REAL NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY(instrument_id) REFERENCES instruments(id) ON DELETE CASCADE
-);
+export function isMongoConfigured() {
+  return Boolean(process.env.MONGODB_URI || process.env.MONGO_URI);
+}
 
-CREATE TABLE IF NOT EXISTS trades (
-  id TEXT PRIMARY KEY,
-  order_id TEXT NOT NULL,
-  user_id TEXT NOT NULL,
-  instrument_id TEXT NOT NULL,
-  side TEXT NOT NULL,
-  product TEXT NOT NULL,
-  qty INTEGER NOT NULL,
-  price REAL NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY(order_id) REFERENCES orders(id) ON DELETE CASCADE,
-  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY(instrument_id) REFERENCES instruments(id) ON DELETE CASCADE
-);
+/** Returns the cached connection promise for the configured database. */
+export function connectDb() {
+  if (cache.promise) return cache.promise;
 
-CREATE TABLE IF NOT EXISTS positions (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  instrument_id TEXT NOT NULL,
-  product TEXT NOT NULL,
-  qty INTEGER NOT NULL,
-  avg_price REAL NOT NULL,
-  side TEXT NOT NULL, -- LONG | SHORT
-  realized_pnl REAL NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'OPEN', -- OPEN | CLOSED
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY(instrument_id) REFERENCES instruments(id) ON DELETE CASCADE
-);
+  const uri = getUri();
+  const dbName = resolveDbName(uri);
+  cache.uri = uri;
 
-CREATE TABLE IF NOT EXISTS holdings (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  instrument_id TEXT NOT NULL,
-  qty INTEGER NOT NULL,
-  avg_price REAL NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE(user_id, instrument_id),
-  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY(instrument_id) REFERENCES instruments(id) ON DELETE CASCADE
-);
+  const client = new MongoClient(uri, {
+    serverSelectionTimeoutMS: Number(process.env.MONGODB_TIMEOUT_MS) || 8000,
+    connectTimeoutMS: Number(process.env.MONGODB_TIMEOUT_MS) || 8000,
+    maxPoolSize: 10,
+    retryWrites: true,
+  });
 
-CREATE TABLE IF NOT EXISTS ledger (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  type TEXT NOT NULL, -- CREDIT | DEBIT
-  amount REAL NOT NULL,
-  note TEXT NOT NULL,
-  balance_after REAL NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-);
+  cache.promise = client
+    .connect()
+    .then((connected) => {
+      cache.client = connected;
+      if (!isMongoConfigured()) {
+        console.warn('[mongo] MONGODB_URI is not set - using local default', uri);
+      }
+      return connected.db(dbName);
+    })
+    .catch((err) => {
+      cache.promise = null;
+      cache.client = null;
+      throw err;
+    });
 
-CREATE TABLE IF NOT EXISTS settings (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-`);
+  return cache.promise;
+}
 
-export default db;
+export async function closeDb() {
+  const client = cache.client;
+  cache.client = null;
+  cache.promise = null;
+  if (client) await client.close().catch(() => {});
+}
+
+/**
+ * Create the indexes the app relies on (unique ids / emails / client codes and
+ * join keys). Safe to call repeatedly - MongoDB treats identical indexes as a
+ * no-op.
+ */
+export async function ensureIndexes(db) {
+  const specs = [
+    ['users', { id: 1 }, { unique: true }],
+    ['users', { email: 1 }, { unique: true }],
+    ['users', { client_id: 1 }, { unique: true }],
+    ['instruments', { id: 1 }, { unique: true }],
+    ['instruments', { symbol: 1 }, {}],
+    ['watchlist', { id: 1 }, { unique: true }],
+    ['watchlist', { user_id: 1, instrument_id: 1 }, { unique: true }],
+    ['orders', { id: 1 }, { unique: true }],
+    ['orders', { user_id: 1, created_at: -1 }, {}],
+    ['trades', { id: 1 }, { unique: true }],
+    ['trades', { user_id: 1, created_at: -1 }, {}],
+    ['positions', { id: 1 }, { unique: true }],
+    ['positions', { user_id: 1, status: 1 }, {}],
+    ['holdings', { id: 1 }, { unique: true }],
+    ['holdings', { user_id: 1, instrument_id: 1 }, { unique: true }],
+    ['ledger', { id: 1 }, { unique: true }],
+    ['ledger', { user_id: 1, created_at: -1 }, {}],
+    ['settings', { key: 1 }, { unique: true }],
+  ];
+  await Promise.all(specs.map(([name, keys, options]) => db.collection(name).createIndex(keys, options)));
+}
+
+export default connectDb;

@@ -4,8 +4,8 @@ import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { v4 as uuid } from 'uuid';
-import db from './db.js';
-import './seed.js';
+import { connectDb, ensureIndexes } from './db.js';
+import { seedIfNeeded } from './seed.js';
 import { fetchYahooQuote } from './marketData.js';
 import {
   getLiveQuote,
@@ -24,6 +24,8 @@ const JWT_SECRET = process.env.JWT_SECRET || 'angelone-demo-secret-change-me';
 
 app.use(cors());
 app.use(express.json());
+
+/* ------------------------------ auth helpers ------------------------------ */
 
 function sign(user) {
   return jwt.sign({ id: user.id, role: user.role, client_id: user.client_id, name: user.name }, JWT_SECRET, { expiresIn: '7d' });
@@ -46,12 +48,103 @@ function adminOnly(req, res, next) {
   next();
 }
 
-function getInstrument(id) {
-  return db.prepare('SELECT * FROM instruments WHERE id = ?').get(id);
+/* ------------------------------ mongo helpers ----------------------------- */
+
+const NO_ID = { projection: { _id: 0 } };
+// Users returned to clients never include the password hash or Mongo's _id.
+const USER_SAFE = { projection: { _id: 0, password_hash: 0 } };
+
+function escapeRegex(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function getUser(id) {
-  return db.prepare('SELECT id, name, email, phone, client_id, role, status, funds_available, funds_used, created_at FROM users WHERE id = ?').get(id);
+async function getInstrument(db, id) {
+  if (!id) return null;
+  return db.collection('instruments').findOne({ id }, NO_ID);
+}
+
+async function getUser(db, id) {
+  if (!id) return null;
+  return db.collection('users').findOne({ id }, USER_SAFE);
+}
+
+async function instrumentMap(db, ids) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return new Map();
+  const rows = await db.collection('instruments').find({ id: { $in: unique } }, NO_ID).toArray();
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+async function userMap(db, ids) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return new Map();
+  const rows = await db
+    .collection('users')
+    .find({ id: { $in: unique } }, { projection: { _id: 0, id: 1, name: 1, client_id: 1 } })
+    .toArray();
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+/** Join user-facing orders with instrument display fields. */
+async function joinPublicOrders(db, orders) {
+  const map = await instrumentMap(db, orders.map((o) => o.instrument_id));
+  return orders.map((o) => {
+    const i = map.get(o.instrument_id) || {};
+    return {
+      ...o,
+      symbol: i.symbol ?? null,
+      name: i.name ?? null,
+      ltp: i.ltp ?? null,
+      exchange: i.exchange ?? null,
+    };
+  });
+}
+
+/** Join user-facing trades with instrument display fields. */
+async function joinPublicTrades(db, trades) {
+  const map = await instrumentMap(db, trades.map((t) => t.instrument_id));
+  return trades.map((t) => {
+    const i = map.get(t.instrument_id) || {};
+    return { ...t, symbol: i.symbol ?? null, name: i.name ?? null, exchange: i.exchange ?? null };
+  });
+}
+
+/** Join admin orders with instrument + user display fields. */
+async function joinAdminOrders(db, orders) {
+  const [imap, umap] = await Promise.all([
+    instrumentMap(db, orders.map((o) => o.instrument_id)),
+    userMap(db, orders.map((o) => o.user_id)),
+  ]);
+  return orders.map((o) => {
+    const i = imap.get(o.instrument_id) || {};
+    const u = umap.get(o.user_id) || {};
+    return {
+      ...o,
+      symbol: i.symbol ?? null,
+      instrument_name: i.name ?? null,
+      user_name: u.name ?? null,
+      client_id: u.client_id ?? null,
+    };
+  });
+}
+
+/** Join admin trades with instrument + user display fields. */
+async function joinAdminTrades(db, trades) {
+  const [imap, umap] = await Promise.all([
+    instrumentMap(db, trades.map((t) => t.instrument_id)),
+    userMap(db, trades.map((t) => t.user_id)),
+  ]);
+  return trades.map((t) => {
+    const i = imap.get(t.instrument_id) || {};
+    const u = umap.get(t.user_id) || {};
+    return {
+      ...t,
+      symbol: i.symbol ?? null,
+      instrument_name: i.name ?? null,
+      user_name: u.name ?? null,
+      client_id: u.client_id ?? null,
+    };
+  });
 }
 
 function computePositionPnl(pos, ltp) {
@@ -59,42 +152,14 @@ function computePositionPnl(pos, ltp) {
   return diff * pos.qty;
 }
 
-// ---------- Auth ----------
-app.post('/api/auth/login', (req, res) => {
-  const { client_id, password } = req.body || {};
-  if (!client_id || !password) return res.status(400).json({ error: 'client_id and password required' });
-  const user = db.prepare('SELECT * FROM users WHERE client_id = ?').get(String(client_id).toUpperCase());
-  if (!user) return res.status(401).json({ error: 'Invalid credentials' });
-  if (user.status !== 'active') return res.status(403).json({ error: 'Account is blocked' });
-  if (!bcrypt.compareSync(password, user.password_hash)) return res.status(401).json({ error: 'Invalid credentials' });
-  const token = sign(user);
-  const safe = getUser(user.id);
-  res.json({ token, user: safe });
-});
+/* --------------------------------- health --------------------------------- */
 
-app.get('/api/me', auth, (req, res) => {
-  const user = getUser(req.user.id);
-  if (!user) return res.status(404).json({ error: 'User not found' });
-  res.json({ user });
-});
+app.get('/', (req, res) =>
+  res.json({ name: 'AngelOne Clone API', ok: true, health: '/api/health', live: '/api/market/live/status' }),
+);
+app.get('/api/health', (req, res) => res.json({ ok: true }));
 
-// ---------- Market / Instruments ----------
-app.get('/api/instruments', auth, (req, res) => {
-  const q = (req.query.q || '').toString().trim().toUpperCase();
-  let rows;
-  if (q) {
-    rows = db.prepare(`SELECT * FROM instruments WHERE symbol LIKE ? OR name LIKE ? ORDER BY symbol LIMIT 50`).all(`%${q}%`, `%${q}%`);
-  } else {
-    rows = db.prepare('SELECT * FROM instruments ORDER BY symbol').all();
-  }
-  res.json({ instruments: rows });
-});
-
-app.get('/api/instruments/:id', auth, (req, res) => {
-  const row = getInstrument(req.params.id);
-  if (!row) return res.status(404).json({ error: 'Not found' });
-  res.json({ instrument: row });
-});
+/* -------------------- Market data (no database required) ------------------- */
 
 // Live quote for admin instruments: Angel One SmartAPI (read-only) first, Yahoo Finance as fallback
 app.get('/api/market/quote', auth, async (req, res) => {
@@ -151,7 +216,7 @@ app.get('/api/market/indices', auth, async (req, res) => {
 // Display-only endpoints used by the mobile app. They are public so the app can
 // show live prices without putting broker credentials on the device.
 // Trading, positions, order/trade history and statements are NOT proxied from
-// Angel One - those stay fully controlled by the admin panel + local database.
+// Angel One - those stay fully controlled by the admin panel + database.
 app.get('/api/market/live/status', async (req, res) => {
   try {
     res.json(await getAngelStatus());
@@ -230,73 +295,180 @@ app.get('/api/market/live/search', async (req, res) => {
   }
 });
 
-// ---------- Watchlist ----------
-app.get('/api/watchlist', auth, (req, res) => {
-  const rows = db.prepare(`
-    SELECT w.id as watch_id, w.sort_order, i.*
-    FROM watchlist w JOIN instruments i ON i.id = w.instrument_id
-    WHERE w.user_id = ? ORDER BY w.sort_order ASC
-  `).all(req.user.id);
-  res.json({ watchlist: rows });
-});
+/* --------------------- database-ready middleware (rest) -------------------- */
 
-app.post('/api/watchlist', auth, (req, res) => {
-  const { instrument_id } = req.body || {};
-  if (!instrument_id) return res.status(400).json({ error: 'instrument_id required' });
-  const inst = getInstrument(instrument_id);
-  if (!inst) return res.status(404).json({ error: 'Instrument not found' });
+let readyPromise = null;
+
+/**
+ * Connect to MongoDB, make sure indexes exist and seed demo data once.
+ * Cached per process so warm serverless invocations reuse the same connection.
+ */
+function ready() {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      const database = await connectDb();
+      await ensureIndexes(database);
+      await seedIfNeeded(database);
+      return database;
+    })().catch((err) => {
+      readyPromise = null;
+      throw err;
+    });
+  }
+  return readyPromise;
+}
+
+app.use('/api', async (req, res, next) => {
   try {
-    const max = db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM watchlist WHERE user_id = ?').get(req.user.id).m;
-    const id = uuid();
-    db.prepare('INSERT INTO watchlist (id, user_id, instrument_id, sort_order) VALUES (?, ?, ?, ?)').run(id, req.user.id, instrument_id, max + 1);
-    res.json({ ok: true, id });
+    req.db = await ready();
+    next();
   } catch (e) {
-    return res.status(400).json({ error: 'Already in watchlist' });
+    console.error('[mongo] database unavailable:', e.message);
+    res.status(503).json({
+      error: 'Database unavailable. Check MONGODB_URI and MongoDB Atlas network access.',
+      detail: process.env.NODE_ENV === 'production' ? undefined : e.message,
+    });
   }
 });
 
-app.delete('/api/watchlist/:instrumentId', auth, (req, res) => {
-  db.prepare('DELETE FROM watchlist WHERE user_id = ? AND instrument_id = ?').run(req.user.id, req.params.instrumentId);
+/* ---------------------------------- Auth ---------------------------------- */
+
+app.post('/api/auth/login', async (req, res) => {
+  const { client_id, password } = req.body || {};
+  if (!client_id || !password) return res.status(400).json({ error: 'client_id and password required' });
+  const user = await req.db.collection('users').findOne({ client_id: String(client_id).toUpperCase() });
+  if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+  if (user.status !== 'active') return res.status(403).json({ error: 'Account is blocked' });
+  if (!bcrypt.compareSync(String(password), user.password_hash)) return res.status(401).json({ error: 'Invalid credentials' });
+  const token = sign(user);
+  const safe = await getUser(req.db, user.id);
+  res.json({ token, user: safe });
+});
+
+app.get('/api/me', auth, async (req, res) => {
+  const user = await getUser(req.db, req.user.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  res.json({ user });
+});
+
+/* ------------------------------ Instruments ------------------------------- */
+
+app.get('/api/instruments', auth, async (req, res) => {
+  const q = (req.query.q || '').toString().trim();
+  const instruments = req.db.collection('instruments');
+  let rows;
+  if (q) {
+    const rx = new RegExp(escapeRegex(q), 'i');
+    rows = await instruments.find({ $or: [{ symbol: rx }, { name: rx }] }, NO_ID).sort({ symbol: 1 }).limit(50).toArray();
+  } else {
+    rows = await instruments.find({}, NO_ID).sort({ symbol: 1 }).toArray();
+  }
+  res.json({ instruments: rows });
+});
+
+app.get('/api/instruments/:id', auth, async (req, res) => {
+  const row = await getInstrument(req.db, req.params.id);
+  if (!row) return res.status(404).json({ error: 'Not found' });
+  res.json({ instrument: row });
+});
+
+/* -------------------------------- Watchlist ------------------------------- */
+
+app.get('/api/watchlist', auth, async (req, res) => {
+  const watches = await req.db
+    .collection('watchlist')
+    .find({ user_id: req.user.id }, NO_ID)
+    .sort({ sort_order: 1 })
+    .toArray();
+  const map = await instrumentMap(req.db, watches.map((w) => w.instrument_id));
+  const rows = watches.map((w) => {
+    const inst = map.get(w.instrument_id) || {};
+    return { ...inst, watch_id: w.id, sort_order: w.sort_order };
+  });
+  res.json({ watchlist: rows });
+});
+
+app.post('/api/watchlist', auth, async (req, res) => {
+  const { instrument_id } = req.body || {};
+  if (!instrument_id) return res.status(400).json({ error: 'instrument_id required' });
+  const inst = await getInstrument(req.db, instrument_id);
+  if (!inst) return res.status(404).json({ error: 'Instrument not found' });
+
+  const watchlist = req.db.collection('watchlist');
+  const last = await watchlist.find({ user_id: req.user.id }, NO_ID).sort({ sort_order: -1 }).limit(1).toArray();
+  const sortOrder = (last[0]?.sort_order ?? -1) + 1;
+  const id = uuid();
+  try {
+    await watchlist.insertOne({ id, user_id: req.user.id, instrument_id, sort_order: sortOrder });
+    res.json({ ok: true, id });
+  } catch (e) {
+    if (e?.code === 11000) return res.status(400).json({ error: 'Already in watchlist' });
+    throw e;
+  }
+});
+
+app.delete('/api/watchlist/:instrumentId', auth, async (req, res) => {
+  await req.db.collection('watchlist').deleteOne({ user_id: req.user.id, instrument_id: req.params.instrumentId });
   res.json({ ok: true });
 });
 
-// ---------- Funds / Portfolio summary ----------
-app.get('/api/funds', auth, (req, res) => {
-  const user = db.prepare('SELECT funds_available, funds_used FROM users WHERE id = ?').get(req.user.id);
-  res.json({ funds: user });
+/* -------------------------- Funds / Portfolio summary ---------------------- */
+
+app.get('/api/funds', auth, async (req, res) => {
+  const user = await req.db
+    .collection('users')
+    .findOne({ id: req.user.id }, { projection: { _id: 0, funds_available: 1, funds_used: 1 } });
+  res.json({ funds: user || { funds_available: 0, funds_used: 0 } });
 });
 
-function portfolioSummary(userId) {
-  const holdings = db.prepare(`
-    SELECT h.*, i.symbol, i.name, i.ltp, i.exchange, i.close, i.change_pct
-    FROM holdings h JOIN instruments i ON i.id = h.instrument_id
-    WHERE h.user_id = ? AND h.qty > 0
-  `).all(userId);
+async function portfolioSummary(db, userId) {
+  const [holdingRows, positionRows] = await Promise.all([
+    db.collection('holdings').find({ user_id: userId, qty: { $gt: 0 } }, NO_ID).toArray(),
+    db.collection('positions').find({ user_id: userId, status: 'OPEN' }, NO_ID).toArray(),
+  ]);
+  const map = await instrumentMap(db, [
+    ...holdingRows.map((h) => h.instrument_id),
+    ...positionRows.map((p) => p.instrument_id),
+  ]);
+
   let holdingsValue = 0;
   let holdingsInvested = 0;
-  const holdingsEnriched = holdings.map(h => {
-    const invested = h.avg_price * h.qty;
-    const current = h.ltp * h.qty;
+  const holdingsEnriched = holdingRows.map((h) => {
+    const i = map.get(h.instrument_id) || {};
+    const row = {
+      ...h,
+      symbol: i.symbol ?? null,
+      name: i.name ?? null,
+      ltp: i.ltp ?? 0,
+      exchange: i.exchange ?? null,
+      close: i.close ?? null,
+      change_pct: i.change_pct ?? null,
+    };
+    const invested = row.avg_price * row.qty;
+    const current = row.ltp * row.qty;
     const pnl = current - invested;
     const pnl_pct = invested ? (pnl / invested) * 100 : 0;
     holdingsValue += current;
     holdingsInvested += invested;
-    return { ...h, invested, current, pnl, pnl_pct };
+    return { ...row, invested, current, pnl, pnl_pct };
   });
 
-  const positions = db.prepare(`
-    SELECT p.*, i.symbol, i.name, i.ltp, i.exchange
-    FROM positions p JOIN instruments i ON i.id = p.instrument_id
-    WHERE p.user_id = ? AND p.status = 'OPEN'
-  `).all(userId);
   let positionsPnl = 0;
-  const positionsEnriched = positions.map(p => {
-    const pnl = computePositionPnl(p, p.ltp);
+  const positionsEnriched = positionRows.map((p) => {
+    const i = map.get(p.instrument_id) || {};
+    const row = {
+      ...p,
+      symbol: i.symbol ?? null,
+      name: i.name ?? null,
+      ltp: i.ltp ?? 0,
+      exchange: i.exchange ?? null,
+    };
+    const pnl = computePositionPnl(row, row.ltp);
     positionsPnl += pnl;
-    return { ...p, pnl, current_value: p.ltp * p.qty };
+    return { ...row, pnl, current_value: row.ltp * row.qty };
   });
 
-  const totalPnl = (holdingsValue - holdingsInvested) + positionsPnl;
+  const totalPnl = holdingsValue - holdingsInvested + positionsPnl;
   return {
     holdings: holdingsEnriched,
     positions: positionsEnriched,
@@ -311,33 +483,38 @@ function portfolioSummary(userId) {
   };
 }
 
-app.get('/api/portfolio/summary', auth, (req, res) => {
-  res.json(portfolioSummary(req.user.id));
+app.get('/api/portfolio/summary', auth, async (req, res) => {
+  res.json(await portfolioSummary(req.db, req.user.id));
 });
 
-app.get('/api/holdings', auth, (req, res) => {
-  const { holdings, totals } = portfolioSummary(req.user.id);
-  res.json({ holdings, totals: { holdingsValue: totals.holdingsValue, holdingsInvested: totals.holdingsInvested, holdingsPnl: totals.holdingsPnl } });
+app.get('/api/holdings', auth, async (req, res) => {
+  const { holdings, totals } = await portfolioSummary(req.db, req.user.id);
+  res.json({
+    holdings,
+    totals: { holdingsValue: totals.holdingsValue, holdingsInvested: totals.holdingsInvested, holdingsPnl: totals.holdingsPnl },
+  });
 });
 
-app.get('/api/positions', auth, (req, res) => {
-  const { positions, totals } = portfolioSummary(req.user.id);
+app.get('/api/positions', auth, async (req, res) => {
+  const { positions, totals } = await portfolioSummary(req.db, req.user.id);
   res.json({ positions, totals: { positionsPnl: totals.positionsPnl, dayPnl: totals.dayPnl } });
 });
 
-// ---------- Orders ----------
-app.get('/api/orders', auth, (req, res) => {
-  const rows = db.prepare(`
-    SELECT o.*, i.symbol, i.name, i.ltp, i.exchange
-    FROM orders o JOIN instruments i ON i.id = o.instrument_id
-    WHERE o.user_id = ?
-    ORDER BY o.created_at DESC
-  `).all(req.user.id);
-  res.json({ orders: rows });
+/* --------------------------------- Orders --------------------------------- */
+
+app.get('/api/orders', auth, async (req, res) => {
+  const rows = await req.db.collection('orders').find({ user_id: req.user.id }, NO_ID).sort({ created_at: -1 }).toArray();
+  res.json({ orders: await joinPublicOrders(req.db, rows) });
 });
 
-function placeOrderForUser(userId, payload) {
-  const { instrument_id, side, type, product, qty, price } = payload;
+/**
+ * Place + immediately execute a demo order (local database only - this never
+ * touches Angel One). Mirrors the previous SQLite logic: BUY debits available
+ * funds, SELL credits them; DELIVERY updates holdings, INTRADAY updates
+ * positions; every fill writes a trade and a ledger entry.
+ */
+async function placeOrderForUser(db, userId, payload) {
+  const { instrument_id, side, type, product, qty, price } = payload || {};
   const sideU = String(side || '').toUpperCase();
   const typeU = String(type || '').toUpperCase();
   const productU = String(product || '').toUpperCase();
@@ -347,312 +524,485 @@ function placeOrderForUser(userId, payload) {
   if (!['INTRADAY', 'DELIVERY'].includes(productU)) throw new Error('Invalid product');
   if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Invalid qty');
 
-  const instrument = getInstrument(instrument_id);
+  const instrument = await getInstrument(db, instrument_id);
   if (!instrument) throw new Error('Instrument not found');
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  const user = await db.collection('users').findOne({ id: userId }, NO_ID);
   if (!user || user.status !== 'active') throw new Error('User not active');
 
   const execPrice = typeU === 'MARKET' ? instrument.ltp : Number(price);
   if (!execPrice || execPrice <= 0) throw new Error('Invalid price');
   const value = execPrice * quantity;
 
+  const users = db.collection('users');
+  const orders = db.collection('orders');
+  const trades = db.collection('trades');
+  const holdings = db.collection('holdings');
+  const positions = db.collection('positions');
+  const ledger = db.collection('ledger');
+
+  // Pre-checks + funds reservation for BUY (atomic: only succeeds if enough funds)
+  if (sideU === 'BUY') {
+    const r = await users.updateOne(
+      { id: userId, status: 'active', funds_available: { $gte: value } },
+      { $inc: { funds_available: -value, funds_used: value } },
+    );
+    if (r.modifiedCount === 0) throw new Error('Insufficient funds');
+  } else if (productU === 'DELIVERY') {
+    const holding = await holdings.findOne({ user_id: userId, instrument_id });
+    if (!holding || holding.qty < quantity) throw new Error('Insufficient holdings to sell');
+  } else {
+    const pos = await positions.findOne({ user_id: userId, instrument_id, product: 'INTRADAY', status: 'OPEN', side: 'LONG' });
+    if (!pos || pos.qty < quantity) throw new Error('No open intraday position to sell');
+  }
+
   const orderId = uuid();
   const now = new Date().toISOString();
 
-  const tx = db.transaction(() => {
-    if (sideU === 'BUY') {
-      if (user.funds_available < value) throw new Error('Insufficient funds');
-      db.prepare('UPDATE users SET funds_available = funds_available - ?, funds_used = funds_used + ? WHERE id = ?')
-        .run(value, value, userId);
-    } else {
-      if (productU === 'DELIVERY') {
-        const holding = db.prepare('SELECT * FROM holdings WHERE user_id = ? AND instrument_id = ?').get(userId, instrument_id);
-        if (!holding || holding.qty < quantity) throw new Error('Insufficient holdings to sell');
-      } else {
-        const pos = db.prepare(`SELECT * FROM positions WHERE user_id = ? AND instrument_id = ? AND product = 'INTRADAY' AND status = 'OPEN' AND side = 'LONG'`).get(userId, instrument_id);
-        if (!pos || pos.qty < quantity) throw new Error('No open intraday position to sell');
-      }
-    }
-
-    db.prepare(`
-      INSERT INTO orders (id, user_id, instrument_id, side, type, product, qty, price, status, filled_qty, avg_price, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'EXECUTED', ?, ?, ?, ?)
-    `).run(orderId, userId, instrument_id, sideU, typeU, productU, quantity, execPrice, quantity, execPrice, now, now);
-
-    db.prepare(`
-      INSERT INTO trades (id, order_id, user_id, instrument_id, side, product, qty, price, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(uuid(), orderId, userId, instrument_id, sideU, productU, quantity, execPrice, now);
-
-    if (productU === 'DELIVERY') {
-      const holding = db.prepare('SELECT * FROM holdings WHERE user_id = ? AND instrument_id = ?').get(userId, instrument_id);
-      if (sideU === 'BUY') {
-        if (holding) {
-          const newQty = holding.qty + quantity;
-          const newAvg = ((holding.avg_price * holding.qty) + (execPrice * quantity)) / newQty;
-          db.prepare('UPDATE holdings SET qty = ?, avg_price = ?, updated_at = ? WHERE id = ?').run(newQty, newAvg, now, holding.id);
-        } else {
-          db.prepare('INSERT INTO holdings (id, user_id, instrument_id, qty, avg_price, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .run(uuid(), userId, instrument_id, quantity, execPrice, now, now);
-        }
-      } else {
-        const newQty = holding.qty - quantity;
-        const credit = execPrice * quantity;
-        const realized = (execPrice - holding.avg_price) * quantity;
-        db.prepare('UPDATE users SET funds_available = funds_available + ?, funds_used = MAX(0, funds_used - ?) WHERE id = ?')
-          .run(credit, Math.min(credit, user.funds_used), userId);
-        if (newQty === 0) db.prepare('DELETE FROM holdings WHERE id = ?').run(holding.id);
-        else db.prepare('UPDATE holdings SET qty = ?, updated_at = ? WHERE id = ?').run(newQty, now, holding.id);
-        db.prepare('INSERT INTO ledger (id, user_id, type, amount, note, balance_after) VALUES (?, ?, ?, ?, ?, (SELECT funds_available FROM users WHERE id = ?))')
-          .run(uuid(), userId, 'CREDIT', credit, `Sell ${instrument.symbol} x${quantity} (P&L ${realized.toFixed(2)})`, userId);
-      }
-    } else {
-      const pos = db.prepare(`SELECT * FROM positions WHERE user_id = ? AND instrument_id = ? AND product = 'INTRADAY' AND status = 'OPEN'`).get(userId, instrument_id);
-      if (sideU === 'BUY') {
-        if (pos && pos.side === 'LONG') {
-          const newQty = pos.qty + quantity;
-          const newAvg = ((pos.avg_price * pos.qty) + (execPrice * quantity)) / newQty;
-          db.prepare('UPDATE positions SET qty = ?, avg_price = ?, updated_at = ? WHERE id = ?').run(newQty, newAvg, now, pos.id);
-        } else if (pos && pos.side === 'SHORT') {
-          const coverQty = Math.min(quantity, pos.qty);
-          const realized = (pos.avg_price - execPrice) * coverQty;
-          const remaining = pos.qty - coverQty;
-          db.prepare('UPDATE positions SET qty = ?, realized_pnl = realized_pnl + ?, updated_at = ?, status = ? WHERE id = ?')
-            .run(remaining, realized, now, remaining === 0 ? 'CLOSED' : 'OPEN', pos.id);
-          const credit = execPrice * coverQty;
-          db.prepare('UPDATE users SET funds_available = funds_available + ?, funds_used = MAX(0, funds_used - ?) WHERE id = ?').run(credit, credit, userId);
-          const leftover = quantity - coverQty;
-          if (leftover > 0) {
-            db.prepare(`INSERT INTO positions (id, user_id, instrument_id, product, qty, avg_price, side, realized_pnl, status, created_at, updated_at) VALUES (?, ?, ?, 'INTRADAY', ?, ?, 'LONG', 0, 'OPEN', ?, ?)`)
-              .run(uuid(), userId, instrument_id, leftover, execPrice, now, now);
-          }
-        } else {
-          db.prepare(`INSERT INTO positions (id, user_id, instrument_id, product, qty, avg_price, side, realized_pnl, status, created_at, updated_at) VALUES (?, ?, ?, 'INTRADAY', ?, ?, 'LONG', 0, 'OPEN', ?, ?)`)
-            .run(uuid(), userId, instrument_id, quantity, execPrice, now, now);
-        }
-      } else {
-        if (pos && pos.side === 'LONG') {
-          const sellQty = Math.min(quantity, pos.qty);
-          const realized = (execPrice - pos.avg_price) * sellQty;
-          const remaining = pos.qty - sellQty;
-          db.prepare('UPDATE positions SET qty = ?, realized_pnl = realized_pnl + ?, updated_at = ?, status = ? WHERE id = ?')
-            .run(remaining, realized, now, remaining === 0 ? 'CLOSED' : 'OPEN', pos.id);
-          const credit = execPrice * sellQty;
-          db.prepare('UPDATE users SET funds_available = funds_available + ?, funds_used = MAX(0, funds_used - ?) WHERE id = ?')
-            .run(credit, Math.min(credit, user.funds_used), userId);
-          db.prepare('INSERT INTO ledger (id, user_id, type, amount, note, balance_after) VALUES (?, ?, ?, ?, ?, (SELECT funds_available FROM users WHERE id = ?))')
-            .run(uuid(), userId, 'CREDIT', credit, `Intraday sell ${instrument.symbol} x${sellQty} (P&L ${realized.toFixed(2)})`, userId);
-          const leftover = quantity - sellQty;
-          if (leftover > 0) {
-            if (user.funds_available + credit < execPrice * leftover) throw new Error('Insufficient funds for short');
-            db.prepare('UPDATE users SET funds_available = funds_available - ?, funds_used = funds_used + ? WHERE id = ?')
-              .run(execPrice * leftover, execPrice * leftover, userId);
-            db.prepare(`INSERT INTO positions (id, user_id, instrument_id, product, qty, avg_price, side, realized_pnl, status, created_at, updated_at) VALUES (?, ?, ?, 'INTRADAY', ?, ?, 'SHORT', 0, 'OPEN', ?, ?)`)
-              .run(uuid(), userId, instrument_id, leftover, execPrice, now, now);
-          }
-        } else if (pos && pos.side === 'SHORT') {
-          const newQty = pos.qty + quantity;
-          const newAvg = ((pos.avg_price * pos.qty) + (execPrice * quantity)) / newQty;
-          db.prepare('UPDATE positions SET qty = ?, avg_price = ?, updated_at = ? WHERE id = ?').run(newQty, newAvg, now, pos.id);
-        } else {
-          db.prepare(`INSERT INTO positions (id, user_id, instrument_id, product, qty, avg_price, side, realized_pnl, status, created_at, updated_at) VALUES (?, ?, ?, 'INTRADAY', ?, ?, 'SHORT', 0, 'OPEN', ?, ?)`)
-            .run(uuid(), userId, instrument_id, quantity, execPrice, now, now);
-        }
-      }
-    }
-
-    if (sideU === 'BUY') {
-      db.prepare('INSERT INTO ledger (id, user_id, type, amount, note, balance_after) VALUES (?, ?, ?, ?, ?, (SELECT funds_available FROM users WHERE id = ?))')
-        .run(uuid(), userId, 'DEBIT', value, `Buy ${instrument.symbol} x${quantity} @ ${execPrice}`, userId);
-    }
-
-    return orderId;
+  await orders.insertOne({
+    id: orderId,
+    user_id: userId,
+    instrument_id,
+    side: sideU,
+    type: typeU,
+    product: productU,
+    qty: quantity,
+    price: execPrice,
+    trigger_price: null,
+    status: 'EXECUTED',
+    filled_qty: quantity,
+    avg_price: execPrice,
+    created_at: now,
+    updated_at: now,
   });
 
-  const id = tx();
-  const order = db.prepare(`
-    SELECT o.*, i.symbol, i.name, i.exchange FROM orders o JOIN instruments i ON i.id = o.instrument_id WHERE o.id = ?
-  `).get(id);
-  return order;
+  await trades.insertOne({
+    id: uuid(),
+    order_id: orderId,
+    user_id: userId,
+    instrument_id,
+    side: sideU,
+    product: productU,
+    qty: quantity,
+    price: execPrice,
+    created_at: now,
+  });
+
+  if (productU === 'DELIVERY') {
+    const holding = await holdings.findOne({ user_id: userId, instrument_id });
+    if (sideU === 'BUY') {
+      if (holding) {
+        const newQty = holding.qty + quantity;
+        const newAvg = (holding.avg_price * holding.qty + execPrice * quantity) / newQty;
+        await holdings.updateOne({ id: holding.id }, { $set: { qty: newQty, avg_price: newAvg, updated_at: now } });
+      } else {
+        await holdings.insertOne({
+          id: uuid(),
+          user_id: userId,
+          instrument_id,
+          qty: quantity,
+          avg_price: execPrice,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    } else {
+      const newQty = holding.qty - quantity;
+      const credit = execPrice * quantity;
+      const realized = (execPrice - holding.avg_price) * quantity;
+      const fresh = await users.findOne({ id: userId }, NO_ID);
+      await users.updateOne(
+        { id: userId },
+        { $inc: { funds_available: credit }, $set: { funds_used: Math.max(0, (fresh?.funds_used || 0) - credit) } },
+      );
+      if (newQty === 0) await holdings.deleteOne({ id: holding.id });
+      else await holdings.updateOne({ id: holding.id }, { $set: { qty: newQty, updated_at: now } });
+      const after = await users.findOne({ id: userId }, NO_ID);
+      await ledger.insertOne({
+        id: uuid(),
+        user_id: userId,
+        type: 'CREDIT',
+        amount: credit,
+        note: `Sell ${instrument.symbol} x${quantity} (P&L ${realized.toFixed(2)})`,
+        balance_after: after?.funds_available ?? 0,
+        created_at: now,
+      });
+    }
+  } else {
+    // INTRADAY
+    const pos = await positions.findOne({ user_id: userId, instrument_id, product: 'INTRADAY', status: 'OPEN' });
+    if (sideU === 'BUY') {
+      if (pos && pos.side === 'LONG') {
+        const newQty = pos.qty + quantity;
+        const newAvg = (pos.avg_price * pos.qty + execPrice * quantity) / newQty;
+        await positions.updateOne({ id: pos.id }, { $set: { qty: newQty, avg_price: newAvg, updated_at: now } });
+      } else if (pos && pos.side === 'SHORT') {
+        const coverQty = Math.min(quantity, pos.qty);
+        const realized = (pos.avg_price - execPrice) * coverQty;
+        const remaining = pos.qty - coverQty;
+        await positions.updateOne(
+          { id: pos.id },
+          { $set: { qty: remaining, updated_at: now, status: remaining === 0 ? 'CLOSED' : 'OPEN' }, $inc: { realized_pnl: realized } },
+        );
+        const credit = execPrice * coverQty;
+        const fresh = await users.findOne({ id: userId }, NO_ID);
+        await users.updateOne(
+          { id: userId },
+          { $inc: { funds_available: credit }, $set: { funds_used: Math.max(0, (fresh?.funds_used || 0) - credit) } },
+        );
+        const leftover = quantity - coverQty;
+        if (leftover > 0) {
+          await positions.insertOne({
+            id: uuid(),
+            user_id: userId,
+            instrument_id,
+            product: 'INTRADAY',
+            qty: leftover,
+            avg_price: execPrice,
+            side: 'LONG',
+            realized_pnl: 0,
+            status: 'OPEN',
+            created_at: now,
+            updated_at: now,
+          });
+        }
+      } else {
+        await positions.insertOne({
+          id: uuid(),
+          user_id: userId,
+          instrument_id,
+          product: 'INTRADAY',
+          qty: quantity,
+          avg_price: execPrice,
+          side: 'LONG',
+          realized_pnl: 0,
+          status: 'OPEN',
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    } else {
+      if (pos && pos.side === 'LONG') {
+        const sellQty = Math.min(quantity, pos.qty);
+        const realized = (execPrice - pos.avg_price) * sellQty;
+        const remaining = pos.qty - sellQty;
+        await positions.updateOne(
+          { id: pos.id },
+          { $set: { qty: remaining, updated_at: now, status: remaining === 0 ? 'CLOSED' : 'OPEN' }, $inc: { realized_pnl: realized } },
+        );
+        const credit = execPrice * sellQty;
+        const fresh = await users.findOne({ id: userId }, NO_ID);
+        await users.updateOne(
+          { id: userId },
+          { $inc: { funds_available: credit }, $set: { funds_used: Math.max(0, (fresh?.funds_used || 0) - Math.min(credit, fresh?.funds_used || 0)) } },
+        );
+        const after = await users.findOne({ id: userId }, NO_ID);
+        await ledger.insertOne({
+          id: uuid(),
+          user_id: userId,
+          type: 'CREDIT',
+          amount: credit,
+          note: `Intraday sell ${instrument.symbol} x${sellQty} (P&L ${realized.toFixed(2)})`,
+          balance_after: after?.funds_available ?? 0,
+          created_at: now,
+        });
+        const leftover = quantity - sellQty;
+        if (leftover > 0) {
+          const fresh2 = await users.findOne({ id: userId }, NO_ID);
+          if ((fresh2?.funds_available || 0) < execPrice * leftover) throw new Error('Insufficient funds for short');
+          await users.updateOne(
+            { id: userId },
+            { $inc: { funds_available: -(execPrice * leftover), funds_used: execPrice * leftover } },
+          );
+          await positions.insertOne({
+            id: uuid(),
+            user_id: userId,
+            instrument_id,
+            product: 'INTRADAY',
+            qty: leftover,
+            avg_price: execPrice,
+            side: 'SHORT',
+            realized_pnl: 0,
+            status: 'OPEN',
+            created_at: now,
+            updated_at: now,
+          });
+        }
+      } else if (pos && pos.side === 'SHORT') {
+        const newQty = pos.qty + quantity;
+        const newAvg = (pos.avg_price * pos.qty + execPrice * quantity) / newQty;
+        await positions.updateOne({ id: pos.id }, { $set: { qty: newQty, avg_price: newAvg, updated_at: now } });
+      } else {
+        await positions.insertOne({
+          id: uuid(),
+          user_id: userId,
+          instrument_id,
+          product: 'INTRADAY',
+          qty: quantity,
+          avg_price: execPrice,
+          side: 'SHORT',
+          realized_pnl: 0,
+          status: 'OPEN',
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    }
+  }
+
+  if (sideU === 'BUY') {
+    const after = await users.findOne({ id: userId }, NO_ID);
+    await ledger.insertOne({
+      id: uuid(),
+      user_id: userId,
+      type: 'DEBIT',
+      amount: value,
+      note: `Buy ${instrument.symbol} x${quantity} @ ${execPrice}`,
+      balance_after: after?.funds_available ?? 0,
+      created_at: now,
+    });
+  }
+
+  const order = await orders.findOne({ id: orderId }, NO_ID);
+  return { ...order, symbol: instrument.symbol, name: instrument.name, exchange: instrument.exchange };
 }
 
-app.post('/api/orders', auth, (req, res) => {
+app.post('/api/orders', auth, async (req, res) => {
   try {
-    const order = placeOrderForUser(req.user.id, req.body || {});
+    const order = await placeOrderForUser(req.db, req.user.id, req.body || {});
     res.json({ ok: true, order });
   } catch (e) {
     res.status(400).json({ error: e.message || 'Order failed' });
   }
 });
 
-app.post('/api/orders/:id/cancel', auth, (req, res) => {
-  const order = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+app.post('/api/orders/:id/cancel', auth, async (req, res) => {
+  const orders = req.db.collection('orders');
+  const order = await orders.findOne({ id: req.params.id, user_id: req.user.id }, NO_ID);
   if (!order) return res.status(404).json({ error: 'Order not found' });
   if (order.status !== 'OPEN') return res.status(400).json({ error: 'Only OPEN orders can be cancelled' });
-  db.prepare(`UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ?`).run(new Date().toISOString(), order.id);
+  await orders.updateOne({ id: order.id }, { $set: { status: 'CANCELLED', updated_at: new Date().toISOString() } });
   res.json({ ok: true });
 });
 
-// ---------- Trades / Statements ----------
-app.get('/api/trades', auth, (req, res) => {
-  const rows = db.prepare(`
-    SELECT t.*, i.symbol, i.name, i.exchange
-    FROM trades t JOIN instruments i ON i.id = t.instrument_id
-    WHERE t.user_id = ?
-    ORDER BY t.created_at DESC
-  `).all(req.user.id);
-  res.json({ trades: rows });
+/* -------------------------- Trades / Statements --------------------------- */
+
+app.get('/api/trades', auth, async (req, res) => {
+  const rows = await req.db.collection('trades').find({ user_id: req.user.id }, NO_ID).sort({ created_at: -1 }).toArray();
+  res.json({ trades: await joinPublicTrades(req.db, rows) });
 });
 
-app.get('/api/ledger', auth, (req, res) => {
-  const rows = db.prepare(`SELECT * FROM ledger WHERE user_id = ? ORDER BY created_at DESC`).all(req.user.id);
+app.get('/api/ledger', auth, async (req, res) => {
+  const rows = await req.db.collection('ledger').find({ user_id: req.user.id }, NO_ID).sort({ created_at: -1 }).toArray();
   res.json({ ledger: rows });
 });
 
-// ---------- Admin ----------
-app.get('/api/admin/stats', auth, adminOnly, (req, res) => {
-  const users = db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'user'`).get().c;
-  const orders = db.prepare(`SELECT COUNT(*) as c FROM orders`).get().c;
-  const trades = db.prepare(`SELECT COUNT(*) as c FROM trades`).get().c;
-  const volume = db.prepare(`SELECT COALESCE(SUM(qty * price), 0) as v FROM trades`).get().v;
-  const openPositions = db.prepare(`SELECT COUNT(*) as c FROM positions WHERE status = 'OPEN'`).get().c;
+/* ---------------------------------- Admin --------------------------------- */
+
+app.get('/api/admin/stats', auth, adminOnly, async (req, res) => {
+  const db = req.db;
+  const [users, orders, trades, volumeAgg, openPositions] = await Promise.all([
+    db.collection('users').countDocuments({ role: 'user' }),
+    db.collection('orders').countDocuments(),
+    db.collection('trades').countDocuments(),
+    db
+      .collection('trades')
+      .aggregate([{ $group: { _id: null, v: { $sum: { $multiply: ['$qty', '$price'] } } } }])
+      .toArray(),
+    db.collection('positions').countDocuments({ status: 'OPEN' }),
+  ]);
+  const volume = volumeAgg[0]?.v || 0;
   res.json({ stats: { users, orders, trades, volume, openPositions } });
 });
 
-app.get('/api/admin/users', auth, adminOnly, (req, res) => {
-  const rows = db.prepare(`SELECT id, name, email, phone, client_id, role, status, funds_available, funds_used, created_at FROM users ORDER BY created_at DESC`).all();
+app.get('/api/admin/users', auth, adminOnly, async (req, res) => {
+  const rows = await req.db
+    .collection('users')
+    .find({}, { projection: { _id: 0, password_hash: 0 } })
+    .sort({ created_at: -1 })
+    .toArray();
   res.json({ users: rows });
 });
 
-app.post('/api/admin/users', auth, adminOnly, (req, res) => {
+app.post('/api/admin/users', auth, adminOnly, async (req, res) => {
   const { name, email, phone, client_id, password, funds_available } = req.body || {};
-  if (!name || !email || !client_id || !password) return res.status(400).json({ error: 'name, email, client_id, password required' });
+  if (!name || !email || !client_id || !password) {
+    return res.status(400).json({ error: 'name, email, client_id, password required' });
+  }
+  const db = req.db;
+  const id = uuid();
+  const funds = Number(funds_available || 0);
+  const now = new Date().toISOString();
   try {
-    const id = uuid();
-    const funds = Number(funds_available || 0);
-    db.prepare(`
-      INSERT INTO users (id, name, email, phone, client_id, password_hash, role, status, funds_available, funds_used)
-      VALUES (?, ?, ?, ?, ?, ?, 'user', 'active', ?, 0)
-    `).run(id, name, email, phone || '', String(client_id).toUpperCase(), bcrypt.hashSync(password, 10), funds);
+    await db.collection('users').insertOne({
+      id,
+      name,
+      email,
+      phone: phone || '',
+      client_id: String(client_id).toUpperCase(),
+      password_hash: bcrypt.hashSync(String(password), 10),
+      role: 'user',
+      status: 'active',
+      funds_available: funds,
+      funds_used: 0,
+      created_at: now,
+    });
     if (funds > 0) {
-      db.prepare(`INSERT INTO ledger (id, user_id, type, amount, note, balance_after) VALUES (?, ?, 'CREDIT', ?, 'Initial funds credited by admin', ?)`)
-        .run(uuid(), id, funds, funds);
+      await db.collection('ledger').insertOne({
+        id: uuid(),
+        user_id: id,
+        type: 'CREDIT',
+        amount: funds,
+        note: 'Initial funds credited by admin',
+        balance_after: funds,
+        created_at: now,
+      });
     }
-    res.json({ ok: true, user: getUser(id) });
+    res.json({ ok: true, user: await getUser(db, id) });
   } catch (e) {
-    res.status(400).json({ error: 'Could not create user (duplicate email/client id?)' });
+    if (e?.code === 11000) return res.status(400).json({ error: 'Could not create user (duplicate email/client id?)' });
+    throw e;
   }
 });
 
-app.patch('/api/admin/users/:id/status', auth, adminOnly, (req, res) => {
+app.patch('/api/admin/users/:id/status', auth, adminOnly, async (req, res) => {
   const { status } = req.body || {};
   if (!['active', 'blocked'].includes(status)) return res.status(400).json({ error: 'Invalid status' });
-  db.prepare('UPDATE users SET status = ? WHERE id = ? AND role != "admin"').run(status, req.params.id);
-  res.json({ ok: true, user: getUser(req.params.id) });
+  await req.db.collection('users').updateOne({ id: req.params.id, role: { $ne: 'admin' } }, { $set: { status } });
+  res.json({ ok: true, user: await getUser(req.db, req.params.id) });
 });
 
-app.post('/api/admin/users/:id/funds', auth, adminOnly, (req, res) => {
+app.post('/api/admin/users/:id/funds', auth, adminOnly, async (req, res) => {
   const { amount, note } = req.body || {};
   const amt = Number(amount);
   if (!amt || amt <= 0) return res.status(400).json({ error: 'amount must be > 0' });
-  const type = (req.body.type || 'CREDIT').toUpperCase();
+  const type = String(req.body?.type || 'CREDIT').toUpperCase();
   if (!['CREDIT', 'DEBIT'].includes(type)) return res.status(400).json({ error: 'Invalid type' });
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+
+  const db = req.db;
+  const users = db.collection('users');
+  const user = await users.findOne({ id: req.params.id }, NO_ID);
   if (!user) return res.status(404).json({ error: 'User not found' });
-  const tx = db.transaction(() => {
-    if (type === 'CREDIT') {
-      db.prepare('UPDATE users SET funds_available = funds_available + ? WHERE id = ?').run(amt, user.id);
-    } else {
-      if (user.funds_available < amt) throw new Error('Insufficient available funds');
-      db.prepare('UPDATE users SET funds_available = funds_available - ? WHERE id = ?').run(amt, user.id);
-    }
-    const balance = db.prepare('SELECT funds_available FROM users WHERE id = ?').get(user.id).funds_available;
-    db.prepare('INSERT INTO ledger (id, user_id, type, amount, note, balance_after) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(uuid(), user.id, type, amt, note || (type === 'CREDIT' ? 'Funds added by admin' : 'Funds debited by admin'), balance);
-    return balance;
-  });
-  try {
-    const balance = tx();
-    res.json({ ok: true, funds_available: balance });
-  } catch (e) {
-    res.status(400).json({ error: e.message });
+
+  if (type === 'CREDIT') {
+    await users.updateOne({ id: user.id }, { $inc: { funds_available: amt } });
+  } else {
+    const r = await users.updateOne({ id: user.id, funds_available: { $gte: amt } }, { $inc: { funds_available: -amt } });
+    if (r.modifiedCount === 0) return res.status(400).json({ error: 'Insufficient available funds' });
   }
+  const fresh = await users.findOne({ id: user.id }, NO_ID);
+  const balance = fresh?.funds_available ?? 0;
+  await db.collection('ledger').insertOne({
+    id: uuid(),
+    user_id: user.id,
+    type,
+    amount: amt,
+    note: note || (type === 'CREDIT' ? 'Funds added by admin' : 'Funds debited by admin'),
+    balance_after: balance,
+    created_at: new Date().toISOString(),
+  });
+  res.json({ ok: true, funds_available: balance });
 });
 
-app.get('/api/admin/orders', auth, adminOnly, (req, res) => {
-  const rows = db.prepare(`
-    SELECT o.*, i.symbol, i.name as instrument_name, u.name as user_name, u.client_id
-    FROM orders o
-    JOIN instruments i ON i.id = o.instrument_id
-    JOIN users u ON u.id = o.user_id
-    ORDER BY o.created_at DESC LIMIT 500
-  `).all();
-  res.json({ orders: rows });
+app.get('/api/admin/orders', auth, adminOnly, async (req, res) => {
+  const rows = await req.db.collection('orders').find({}, NO_ID).sort({ created_at: -1 }).limit(500).toArray();
+  res.json({ orders: await joinAdminOrders(req.db, rows) });
 });
 
-app.get('/api/admin/positions', auth, adminOnly, (req, res) => {
-  const rows = db.prepare(`
-    SELECT p.*, i.symbol, i.name as instrument_name, i.ltp, u.name as user_name, u.client_id
-    FROM positions p
-    JOIN instruments i ON i.id = p.instrument_id
-    JOIN users u ON u.id = p.user_id
-    WHERE p.status = 'OPEN'
-    ORDER BY p.updated_at DESC
-  `).all();
-  const enriched = rows.map(p => ({ ...p, pnl: computePositionPnl(p, p.ltp) }));
+app.get('/api/admin/positions', auth, adminOnly, async (req, res) => {
+  const db = req.db;
+  const rows = await db.collection('positions').find({ status: 'OPEN' }, NO_ID).sort({ updated_at: -1 }).toArray();
+  const [imap, umap] = await Promise.all([
+    instrumentMap(db, rows.map((p) => p.instrument_id)),
+    userMap(db, rows.map((p) => p.user_id)),
+  ]);
+  const enriched = rows.map((p) => {
+    const i = imap.get(p.instrument_id) || {};
+    const u = umap.get(p.user_id) || {};
+    const ltp = i.ltp ?? 0;
+    return {
+      ...p,
+      symbol: i.symbol ?? null,
+      instrument_name: i.name ?? null,
+      ltp,
+      user_name: u.name ?? null,
+      client_id: u.client_id ?? null,
+      pnl: computePositionPnl(p, ltp),
+    };
+  });
   res.json({ positions: enriched });
 });
 
-app.get('/api/admin/trades', auth, adminOnly, (req, res) => {
-  const rows = db.prepare(`
-    SELECT t.*, i.symbol, i.name as instrument_name, u.name as user_name, u.client_id
-    FROM trades t
-    JOIN instruments i ON i.id = t.instrument_id
-    JOIN users u ON u.id = t.user_id
-    ORDER BY t.created_at DESC LIMIT 500
-  `).all();
-  res.json({ trades: rows });
+app.get('/api/admin/trades', auth, adminOnly, async (req, res) => {
+  const rows = await req.db.collection('trades').find({}, NO_ID).sort({ created_at: -1 }).limit(500).toArray();
+  res.json({ trades: await joinAdminTrades(req.db, rows) });
 });
 
-app.get('/api/admin/instruments', auth, adminOnly, (req, res) => {
-  const rows = db.prepare('SELECT * FROM instruments ORDER BY symbol').all();
+app.get('/api/admin/instruments', auth, adminOnly, async (req, res) => {
+  const rows = await req.db.collection('instruments').find({}, NO_ID).sort({ symbol: 1 }).toArray();
   res.json({ instruments: rows });
 });
 
-app.patch('/api/admin/instruments/:id/ltp', auth, adminOnly, (req, res) => {
+app.patch('/api/admin/instruments/:id/ltp', auth, adminOnly, async (req, res) => {
   const { ltp } = req.body || {};
   const price = Number(ltp);
   if (!price || price <= 0) return res.status(400).json({ error: 'Invalid ltp' });
-  const inst = getInstrument(req.params.id);
+  const inst = await getInstrument(req.db, req.params.id);
   if (!inst) return res.status(404).json({ error: 'Not found' });
   const high = Math.max(inst.high, price);
   const low = Math.min(inst.low, price);
   const change_pct = ((price - inst.close) / inst.close) * 100;
-  db.prepare('UPDATE instruments SET ltp = ?, high = ?, low = ?, change_pct = ? WHERE id = ?')
-    .run(price, high, low, change_pct, req.params.id);
-  res.json({ ok: true, instrument: getInstrument(req.params.id) });
+  await req.db
+    .collection('instruments')
+    .updateOne({ id: req.params.id }, { $set: { ltp: price, high, low, change_pct } });
+  res.json({ ok: true, instrument: await getInstrument(req.db, req.params.id) });
 });
 
-app.post('/api/admin/orders/place', auth, adminOnly, (req, res) => {
+app.post('/api/admin/orders/place', auth, adminOnly, async (req, res) => {
   const { user_id } = req.body || {};
   if (!user_id) return res.status(400).json({ error: 'user_id required' });
   try {
-    const order = placeOrderForUser(user_id, req.body || {});
+    const order = await placeOrderForUser(req.db, user_id, req.body || {});
     res.json({ ok: true, order });
   } catch (e) {
     res.status(400).json({ error: e.message || 'Order failed' });
   }
 });
 
-app.get('/api/admin/ledger/:userId', auth, adminOnly, (req, res) => {
-  const rows = db.prepare(`SELECT * FROM ledger WHERE user_id = ? ORDER BY created_at DESC`).all(req.params.userId);
+app.get('/api/admin/ledger/:userId', auth, adminOnly, async (req, res) => {
+  const rows = await req.db.collection('ledger').find({ user_id: req.params.userId }, NO_ID).sort({ created_at: -1 }).toArray();
   res.json({ ledger: rows });
 });
 
-// ---------- Health ----------
-app.get('/api/health', (req, res) => res.json({ ok: true }));
+/* --------------------------- 404 + error handler -------------------------- */
 
-app.listen(PORT, () => {
-  console.log(`AngelOne demo API running on http://localhost:${PORT}`);
-  warmAngel();
+app.use((req, res) => res.status(404).json({ error: 'Not found' }));
+
+// Express 5 forwards rejected async handlers here.
+app.use((err, req, res, next) => {
+  console.error('[api-error]', req.method, req.originalUrl, err);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: 'Internal server error' });
 });
+
+/* ------------------------------ start locally ----------------------------- */
+
+// On Vercel (`VERCEL=1`) the default export is the serverless function handler
+// and we must not call listen(). Local runs (`npm start` / `npm run dev`)
+// connect to MongoDB first, then start the HTTP listener.
+if (!process.env.VERCEL) {
+  ready()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`AngelOne API running on http://localhost:${PORT} (MongoDB)`);
+        warmAngel();
+      });
+    })
+    .catch((e) => {
+      console.error('\n[mongo] Could not connect to MongoDB:', e.message || e);
+      console.error('[mongo] Local: start MongoDB and keep MONGODB_URI=mongodb://127.0.0.1:27017/angelone in server/.env');
+      console.error('[mongo] Cloud: create a free MongoDB Atlas cluster and put its mongodb+srv:// URI in MONGODB_URI (server/.env or Vercel env vars)\n');
+      process.exit(1);
+    });
+}
+
+export default app;
