@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -22,7 +22,7 @@ import {
   Pill,
   detailStyles as ds,
 } from '../components/DetailUI';
-import { INDICES, HOME_NEWS, HOME_TRADING_SIGNALS, HOME_TOP_MOVERS, HOME_TOP_INTRADAY } from '../constants/data';
+import { useStockLists, useIndexList } from '../store/useStockLists';
 
 const SAFE = ({ navigation, title, right, children }: any) => (
   <SafeAreaView style={ds.page}>
@@ -320,11 +320,14 @@ const SECTOR_PERF = [
   { name: 'NIFTY ENERGY', change: '-0.58%', up: false },
 ];
 
-const IndicesInsightScreen = ({ navigation }: any) => (
+const IndicesInsightScreen = ({ navigation }: any) => {
+  const indexList = useIndexList();
+  const { HOME_TOP_MOVERS } = useStockLists();
+  return (
   <SAFE navigation={navigation} title="Indices Insight">
     <Text style={ds.intro}>Live market breadth, sector performance and index movers.</Text>
 
-    {INDICES.map(idx => (
+    {indexList.map(idx => (
       <DetailCard key={idx.name} style={{ paddingVertical: 14 }}>
         <View style={pStyles.rowBetween}>
           <View>
@@ -379,7 +382,8 @@ const IndicesInsightScreen = ({ navigation }: any) => (
       ))}
     </DetailCard>
   </SAFE>
-);
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                               TRENDING NEWS                                */
@@ -392,12 +396,17 @@ const EXTRA_NEWS = [
   { symbol: 'TATAMOTORS', source: 'Auto Weekly • 25m', headline: 'Tata Motors reports strong monthly EV sales; brokerage maintains Buy with higher target.', price: '₹742.30', change: '+₹18.40 (+2.54%)', up: true, category: 'Stocks' },
   { symbol: 'RBI', source: 'Economy Watch • 45m', headline: 'RBI keeps repo rate unchanged; revises FY27 GDP growth forecast slightly higher.', price: '—', change: 'Policy Update', up: true, category: 'Economy' },
   { symbol: 'IPO', source: 'Primary Market • 1h', headline: 'Three mainboard IPOs open this week with combined issue size of over ₹2,500 crore.', price: '—', change: 'IPO Calendar', up: true, category: 'IPO' },
-  ...HOME_NEWS.map(n => ({ ...n, category: 'Stocks' })),
 ];
 
 const TrendingNewsScreen = ({ navigation }: any) => {
   const [cat, setCat] = useState('All');
-  const items = EXTRA_NEWS.filter(n => cat === 'All' || n.category === cat);
+  // Stock news items are generated from the live instrument feed (API).
+  const { HOME_NEWS } = useStockLists();
+  const allNews = useMemo(
+    () => [...EXTRA_NEWS, ...HOME_NEWS.map(n => ({ ...n, category: 'Stocks' }))],
+    [HOME_NEWS],
+  );
+  const items = allNews.filter(n => cat === 'All' || n.category === cat);
 
   return (
     <SAFE navigation={navigation} title="Trending News">
@@ -452,7 +461,9 @@ const GLOBAL_MARKETS = [
   { name: 'Crude Oil (WTI)', value: '$71.42', change: '-0.52%', up: false },
 ];
 
-const PreMarketDetailScreen = ({ navigation }: any) => (
+const PreMarketDetailScreen = ({ navigation }: any) => {
+  const { HOME_TOP_MOVERS, HOME_TOP_INTRADAY } = useStockLists();
+  return (
   <SAFE navigation={navigation} title="Pre-Market Insights">
     <DetailCard style={{ paddingVertical: 16 }}>
       <View style={pStyles.rowBetween}>
@@ -501,7 +512,8 @@ const PreMarketDetailScreen = ({ navigation }: any) => (
       <OutlineButton title="TRENDING NEWS" style={{ flex: 1, marginLeft: 8 }} onPress={() => navigation.navigate('TrendingNews')} />
     </View>
   </SAFE>
-);
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                             MARKET LEARNING                                */

@@ -11,8 +11,9 @@ const MONGODB_URI = 'mongodb+srv://lalitpatidar1524_db_user:hlMKB1S8jcZ2tL6w@clu
 const DEFAULT_URI = 'mongodb://127.0.0.1:27017/angelone';
 
 function getUri() {
-  // Use hardcoded URI if set, otherwise fall back to default
-  return MONGODB_URI || DEFAULT_URI;
+  // Hardcoded Atlas URI by default (no env vars required). A MONGODB_URI env
+  // var (e.g. local MongoDB for development/tests) can override it.
+  return process.env.MONGODB_URI || MONGODB_URI || DEFAULT_URI;
 }
 
 function resolveDbName(uri) {
@@ -54,6 +55,8 @@ export function connectDb() {
       cache.client = null;
       throw err;
     });
+
+  return cache.promise;
 }
 
 /** Close the MongoDB connection (useful for Vercel serverless shutdown) */

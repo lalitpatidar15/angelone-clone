@@ -19,21 +19,9 @@ import {
   Chip,
   detailStyles as ds,
 } from '../components/DetailUI';
-import {
-  WATCHLIST_STOCKS,
-  BUZZING_STOCKS,
-  MY_WATCHLIST_STOCKS,
-  MUTUAL_FUNDS,
-  HOME_POPULAR_COMPANIES,
-  HOME_TOP_MOVERS,
-  HOME_LARGE_CAP,
-  HOME_AFFORDABLE,
-  HOME_TRENDING_ETFS,
-  HOME_ETFS_BY_ANGEL,
-  HOME_BEST_ETFS,
-  INDICES,
-} from '../constants/data';
+import { MUTUAL_FUNDS } from '../constants/data';
 import { BONDS, US_STOCKS } from './WealthScreens';
+import { useStockLists, useIndexList } from '../store/useStockLists';
 
 /* -------------------------------------------------------------------------- */
 /*                                  SEARCH                                    */
@@ -52,36 +40,16 @@ const EXPLORE_LINKS = [
   { label: 'Portfolio Analyser', icon: '🧭', route: 'PortfolioAnalyser' },
 ];
 
-const dedupe = (arr: any[]) => {
-  const seen: Record<string, boolean> = {};
-  return arr.filter(x => {
-    if (!x || seen[x.symbol]) return false;
-    seen[x.symbol] = true;
-    return true;
-  });
-};
-
-const ALL_STOCKS = dedupe([
-  ...WATCHLIST_STOCKS,
-  ...BUZZING_STOCKS,
-  ...MY_WATCHLIST_STOCKS,
-  ...HOME_POPULAR_COMPANIES,
-  ...HOME_TOP_MOVERS,
-  ...HOME_LARGE_CAP,
-  ...HOME_AFFORDABLE,
-]);
-
-const ALL_ETFS = dedupe([
-  ...HOME_TRENDING_ETFS,
-  ...HOME_ETFS_BY_ANGEL,
-  ...HOME_BEST_ETFS,
-]);
-
-const TRENDING_SEARCHES = ['NIFTY', 'POLYCAB', 'TATAGOLD', 'HDFC Defence Fund', 'RELIANCE', 'SENSEX'];
-
 const SearchScreen = ({ navigation, route }: any) => {
   const [query, setQuery] = useState(route?.params?.query || '');
   const [filter, setFilter] = useState(route?.params?.filter || 'All');
+  // Every stock / ETF symbol comes from the server API instruments list.
+  const { all: ALL_STOCKS, etfs: ALL_ETFS } = useStockLists();
+  const indexList = useIndexList();
+  const TRENDING_SEARCHES = useMemo(
+    () => [...indexList.slice(0, 2).map(i => i.name), ...ALL_STOCKS.slice(0, 4).map(s => s.symbol)],
+    [indexList, ALL_STOCKS],
+  );
 
   const q = query.trim().toLowerCase();
 
@@ -92,11 +60,11 @@ const SearchScreen = ({ navigation, route }: any) => {
       : ALL_STOCKS.slice(0, 6);
     const etfs = q ? ALL_ETFS.filter((s: any) => match(s.symbol)) : ALL_ETFS.slice(0, 3);
     const funds = q ? MUTUAL_FUNDS.filter((f: any) => match(f.name) || match(f.category)) : MUTUAL_FUNDS.slice(0, 3);
-    const indices = q ? INDICES.filter((i: any) => match(i.name)) : INDICES;
+    const indices = q ? indexList.filter((i: any) => match(i.name)) : indexList;
     const us = q ? US_STOCKS.filter((s: any) => match(s.symbol) || match(s.name) || match(s.sector)) : [];
     const bonds = q ? BONDS.filter((b: any) => match(b.name) || match(b.issuer) || match(b.rating)) : [];
     return { stocks, etfs, funds, indices, us, bonds };
-  }, [q]);
+  }, [q, ALL_STOCKS, ALL_ETFS, indexList]);
 
   const showStocks = filter === 'All' || filter === 'Stocks';
   const showEtfs = filter === 'All' || filter === 'ETFs';
@@ -363,6 +331,7 @@ const SearchScreen = ({ navigation, route }: any) => {
 const AddWatchlistScreen = ({ navigation }: any) => {
   const [name, setName] = useState('');
   const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const { all: ALL_STOCKS, etfs: ALL_ETFS } = useStockLists();
   const toggle = (symbol: string) => setSelected(prev => ({ ...prev, [symbol]: !prev[symbol] }));
   const count = Object.values(selected).filter(Boolean).length;
 
@@ -388,14 +357,14 @@ const AddWatchlistScreen = ({ navigation }: any) => {
 
         {[...ALL_STOCKS, ...ALL_ETFS].slice(0, 16).map((s: any) => {
           const on = !!selected[s.symbol];
-          const isEtf = !s.exchange;
+          const isEtf = s.segment === 'ETF';
           return (
             <TouchableOpacity
-              key={`${s.symbol}-${isEtf ? 'etf' : 'stk'}`}
+              key={s.symbol}
               style={styles.pickRow}
-              onPress={() => toggle(`${isEtf ? 'etf-' : ''}${s.symbol}`)}>
-              <View style={[styles.checkbox, (on || selected[`etf-${s.symbol}`]) && styles.checkboxOn]}>
-                <Text style={styles.checkboxTick}>{on || selected[`etf-${s.symbol}`] ? '✓' : ''}</Text>
+              onPress={() => toggle(s.symbol)}>
+              <View style={[styles.checkbox, on && styles.checkboxOn]}>
+                <Text style={styles.checkboxTick}>{on ? '✓' : ''}</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.resultTitle}>{s.symbol}</Text>

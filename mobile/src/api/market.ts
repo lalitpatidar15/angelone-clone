@@ -114,6 +114,25 @@ export interface LiveSearchResult {
   lotSize: number;
 }
 
+/** Instrument row returned by the server (symbols come from NSE / Yahoo Finance). */
+export interface MarketInstrument {
+  id?: string;
+  symbol: string;
+  name: string;
+  exchange: string;
+  segment?: string;
+  ltp: number;
+  open?: number;
+  high?: number;
+  low?: number;
+  close?: number;
+  change_pct?: number;
+  volume?: number;
+  lot_size?: number;
+  source?: string;
+  updated_at?: string;
+}
+
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
 /* -------------------------------------------------------------------------- */
@@ -232,9 +251,23 @@ async function getJson<T>(
 /*                        READ-ONLY MARKET API CALLS                          */
 /* -------------------------------------------------------------------------- */
 
-/** Server + Angel One connection status (never throws). */
+/** Server + market data status (never throws). */
 export function fetchLiveStatus(): Promise<ApiResult<LiveStatus>> {
   return getJson<LiveStatus>('/market/live/status', undefined, 5000);
+}
+
+/**
+ * Instrument universe from the server (GET /api/market/instruments).
+ * Symbols / names / prices are never hardcoded in the mobile app.
+ */
+export async function fetchMarketInstruments(q?: string): Promise<MarketInstrument[] | null> {
+  const res = await getJson<{ instruments?: MarketInstrument[] }>(
+    '/market/instruments',
+    { q, limit: 100 },
+    9000,
+  );
+  if (!res.ok || !Array.isArray(res.data.instruments)) return null;
+  return res.data.instruments.filter((i) => i && i.symbol);
 }
 
 /** Live quotes for a list of symbols. Returns a map keyed by canonical symbol. */

@@ -3,36 +3,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { v4 as uuid } from 'uuid';
 import { connectDb, ensureIndexes, closeDb } from './db.js';
-
-const instruments = [
-  // NIFTY / indices as pseudo instruments for display
-  { symbol: 'RELIANCE', name: 'Reliance Industries Ltd', exchange: 'NSE', segment: 'EQ', ltp: 2894.55, open: 2870.00, high: 2912.40, low: 2862.10, close: 2868.30, change_pct: 0.91, volume: 8421930, lot_size: 1 },
-  { symbol: 'TCS', name: 'Tata Consultancy Services', exchange: 'NSE', segment: 'EQ', ltp: 4142.20, open: 4105.00, high: 4168.75, low: 4098.10, close: 4108.60, change_pct: 0.82, volume: 1930450, lot_size: 1 },
-  { symbol: 'HDFCBANK', name: 'HDFC Bank Ltd', exchange: 'NSE', segment: 'EQ', ltp: 1652.80, open: 1640.00, high: 1661.90, low: 1634.50, close: 1638.25, change_pct: 0.89, volume: 11234560, lot_size: 1 },
-  { symbol: 'INFY', name: 'Infosys Ltd', exchange: 'NSE', segment: 'EQ', ltp: 1528.40, open: 1545.00, high: 1552.30, low: 1521.00, close: 1544.10, change_pct: -1.02, volume: 6234012, lot_size: 1 },
-  { symbol: 'ICICIBANK', name: 'ICICI Bank Ltd', exchange: 'NSE', segment: 'EQ', ltp: 1124.65, open: 1110.00, high: 1130.20, low: 1106.40, close: 1112.30, change_pct: 1.11, volume: 9843210, lot_size: 1 },
-  { symbol: 'SBIN', name: 'State Bank of India', exchange: 'NSE', segment: 'EQ', ltp: 828.35, open: 820.00, high: 834.90, low: 817.25, close: 819.80, change_pct: 1.04, volume: 15432010, lot_size: 1 },
-  { symbol: 'BHARTIARTL', name: 'Bharti Airtel Ltd', exchange: 'NSE', segment: 'EQ', ltp: 1342.10, open: 1330.00, high: 1355.00, low: 1326.80, close: 1328.45, change_pct: 1.03, volume: 4521090, lot_size: 1 },
-  { symbol: 'ITC', name: 'ITC Ltd', exchange: 'NSE', segment: 'EQ', ltp: 432.75, open: 430.00, high: 435.60, low: 428.10, close: 429.50, change_pct: 0.76, volume: 20345120, lot_size: 1 },
-  { symbol: 'LT', name: 'Larsen & Toubro Ltd', exchange: 'NSE', segment: 'EQ', ltp: 3624.90, open: 3590.00, high: 3648.00, low: 3582.30, close: 3595.40, change_pct: 0.82, volume: 1834520, lot_size: 1 },
-  { symbol: 'HINDUNILVR', name: 'Hindustan Unilever Ltd', exchange: 'NSE', segment: 'EQ', ltp: 2398.50, open: 2415.00, high: 2422.00, low: 2388.10, close: 2412.70, change_pct: -0.59, volume: 1234098, lot_size: 1 },
-  { symbol: 'AXISBANK', name: 'Axis Bank Ltd', exchange: 'NSE', segment: 'EQ', ltp: 1186.40, open: 1170.00, high: 1194.80, low: 1166.20, close: 1172.55, change_pct: 1.18, volume: 7345210, lot_size: 1 },
-  { symbol: 'KOTAKBANK', name: 'Kotak Mahindra Bank', exchange: 'NSE', segment: 'EQ', ltp: 1764.25, open: 1780.00, high: 1786.50, low: 1758.00, close: 1778.90, change_pct: -0.82, volume: 3210450, lot_size: 1 },
-  { symbol: 'BAJFINANCE', name: 'Bajaj Finance Ltd', exchange: 'NSE', segment: 'EQ', ltp: 6892.00, open: 6820.00, high: 6945.00, low: 6808.40, close: 6825.50, change_pct: 0.97, volume: 834210, lot_size: 1 },
-  { symbol: 'MARUTI', name: 'Maruti Suzuki India', exchange: 'NSE', segment: 'EQ', ltp: 12840.00, open: 12750.00, high: 12920.00, low: 12720.00, close: 12760.00, change_pct: 0.63, volume: 342100, lot_size: 1 },
-  { symbol: 'TATAMOTORS', name: 'Tata Motors Ltd', exchange: 'NSE', segment: 'EQ', ltp: 992.45, open: 980.00, high: 1002.30, low: 976.50, close: 981.20, change_pct: 1.15, volume: 12450320, lot_size: 1 },
-  { symbol: 'SUNPHARMA', name: 'Sun Pharmaceutical', exchange: 'NSE', segment: 'EQ', ltp: 1486.30, open: 1495.00, high: 1502.40, low: 1478.00, close: 1494.60, change_pct: -0.56, volume: 2134090, lot_size: 1 },
-  { symbol: 'TITAN', name: 'Titan Company Ltd', exchange: 'NSE', segment: 'EQ', ltp: 3428.70, open: 3400.00, high: 3452.00, low: 3392.40, close: 3405.10, change_pct: 0.69, volume: 934210, lot_size: 1 },
-  { symbol: 'ADANIENT', name: 'Adani Enterprises Ltd', exchange: 'NSE', segment: 'EQ', ltp: 3184.50, open: 3220.00, high: 3235.00, low: 3168.00, close: 3218.40, change_pct: -1.05, volume: 1834210, lot_size: 1 },
-  { symbol: 'WIPRO', name: 'Wipro Ltd', exchange: 'NSE', segment: 'EQ', ltp: 482.60, open: 478.00, high: 486.40, low: 476.20, close: 477.85, change_pct: 0.99, volume: 8342100, lot_size: 1 },
-  { symbol: 'ONGC', name: 'Oil & Natural Gas Corp', exchange: 'NSE', segment: 'EQ', ltp: 274.85, open: 272.00, high: 277.40, low: 270.80, close: 271.90, change_pct: 1.08, volume: 18345210, lot_size: 1 },
-];
+import { fetchYahooInstruments, syncInstrumentsFromYahoo } from './marketData.js';
 
 /**
  * Insert demo data once (instruments, admin + demo user, watchlist, holdings,
  * positions, ledger, settings). Idempotent: does nothing when users already
  * exist. Uses a "seed_lock" document in settings so two serverless cold starts
  * cannot seed twice at the same time.
+ *
+ * The instrument universe is fetched from the NSE NIFTY 50 list and every
+ * price / name is fetched from Yahoo Finance - there is NO hardcoded instrument
+ * or price list here any more.
  */
 export async function seedIfNeeded(db) {
   const users = db.collection('users');
@@ -54,10 +35,12 @@ export async function seedIfNeeded(db) {
   }
 
   try {
+    // Symbols + names from NSE, live prices from Yahoo Finance.
+    const fetched = await fetchYahooInstruments();
     const now = new Date().toISOString();
-    const instrumentDocs = instruments.map((ins) => ({ id: uuid(), ...ins, created_at: now }));
+    const instrumentDocs = fetched.map((ins) => ({ id: uuid(), ...ins, created_at: now }));
     await db.collection('instruments').insertMany(instrumentDocs);
-    const instrumentIds = instrumentDocs.map((d) => ({ id: d.id, symbol: d.symbol }));
+    const instrumentIds = instrumentDocs.map((d) => ({ id: d.id, symbol: d.symbol, ltp: d.ltp }));
     const findInst = (sym) => instrumentIds.find((x) => x.symbol === sym);
 
     const adminDoc = {
@@ -101,8 +84,14 @@ export async function seedIfNeeded(db) {
       created_at: now,
     });
 
-    // Default watchlist for demo user
-    const defaults = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'SBIN', 'TATAMOTORS', 'ITC'];
+    // Default watchlist for the demo user: preferred liquid names when present,
+    // otherwise the first symbols returned by the API.
+    const preferred = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'SBIN', 'TATAMOTORS', 'ITC'];
+    const defaults = preferred.filter((sym) => findInst(sym));
+    for (const row of instrumentIds) {
+      if (defaults.length >= 8) break;
+      if (!defaults.includes(row.symbol)) defaults.push(row.symbol);
+    }
     const watchDocs = [];
     defaults.forEach((sym, i) => {
       const inst = findInst(sym);
@@ -110,27 +99,34 @@ export async function seedIfNeeded(db) {
     });
     if (watchDocs.length) await db.collection('watchlist').insertMany(watchDocs);
 
-    // Sample holdings and a position for realism
+    // Sample holdings and a position for realism (prices derived from live data).
     const holdingsDocs = [];
-    const reliance = findInst('RELIANCE');
-    const tcs = findInst('TCS');
-    const infy = findInst('INFY');
-    if (reliance) {
-      holdingsDocs.push({ id: uuid(), user_id: userId, instrument_id: reliance.id, qty: 10, avg_price: 2750.00, created_at: now, updated_at: now });
-    }
-    if (tcs) {
-      holdingsDocs.push({ id: uuid(), user_id: userId, instrument_id: tcs.id, qty: 5, avg_price: 3980.00, created_at: now, updated_at: now });
+    const pickHoldings = [findInst('RELIANCE'), findInst('TCS'), findInst(instrumentIds[2]?.symbol)]
+      .filter(Boolean)
+      .filter((v, i, arr) => arr.findIndex((x) => x.symbol === v.symbol) === i)
+      .slice(0, 2);
+    for (const inst of pickHoldings) {
+      holdingsDocs.push({
+        id: uuid(),
+        user_id: userId,
+        instrument_id: inst.id,
+        qty: inst.symbol === 'RELIANCE' ? 10 : 5,
+        avg_price: Number((inst.ltp * 0.96).toFixed(2)),
+        created_at: now,
+        updated_at: now,
+      });
     }
     if (holdingsDocs.length) await db.collection('holdings').insertMany(holdingsDocs);
 
-    if (infy) {
+    const posInst = findInst('INFY') || instrumentIds[2];
+    if (posInst) {
       await db.collection('positions').insertOne({
         id: uuid(),
         user_id: userId,
-        instrument_id: infy.id,
+        instrument_id: posInst.id,
         product: 'INTRADAY',
         qty: 20,
-        avg_price: 1540.00,
+        avg_price: Number((posInst.ltp * 0.99).toFixed(2)),
         side: 'LONG',
         realized_pnl: 0,
         status: 'OPEN',
@@ -153,12 +149,22 @@ export async function seedIfNeeded(db) {
 }
 
 // Allow running standalone: `npm run seed`
+// - fresh database: seeds demo users + instruments from NSE/Yahoo
+// - existing database: refreshes instruments from Yahoo Finance
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   try {
     const db = await connectDb();
     await ensureIndexes(db);
-    await seedIfNeeded(db);
+    const seeded = await seedIfNeeded(db);
+    if (!seeded) {
+      const result = await syncInstrumentsFromYahoo(db);
+      console.log(
+        `Instruments synced from Yahoo Finance: ${result.total} total (${result.inserted} inserted, ${result.updated} updated)`,
+      );
+    }
+    const count = await db.collection('instruments').countDocuments();
+    console.log(`Instruments in database: ${count}`);
     await closeDb();
     process.exit(0);
   } catch (e) {

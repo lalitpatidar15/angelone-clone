@@ -12,32 +12,14 @@ import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
 import {
   MUTUAL_FUNDS,
-  HOME_INTERESTED,
-  HOME_TOP_MOVERS,
-  HOME_MOST_BOUGHT,
-  HOME_SIMILAR,
-  HOME_TOP_INTRADAY,
-  HOME_LARGE_CAP,
-  HOME_AFFORDABLE,
-  HOME_TOP_PERFORMERS,
-  HOME_RSI_OVERSOLD,
-  HOME_RSI_OVERBOUGHT,
-  HOME_ACTIVE_VOLUME,
-  HOME_ACTIVE_VALUE,
-  HOME_POPULAR_COMPANIES,
-  HOME_TRENDING_ETFS,
-  HOME_ETFS_BY_ANGEL,
-  HOME_MTF,
   HOME_RESEARCH,
   HOME_OPEN_IPOS,
   HOME_COMMODITIES,
-  HOME_NEWS,
-  HOME_BEST_ETFS,
-  HOME_TRADING_SIGNALS,
   HOME_TOOLS,
 } from '../constants/data';
 import { BONDS, US_STOCKS } from './WealthScreens';
 import { useMarketData } from '../store/MarketDataContext';
+import { useStockLists } from '../store/useStockLists';
 import {
   formatNumber,
   formatSigned,
@@ -148,22 +130,25 @@ const StockCard = ({ stock, navigation }: any) => {
   );
 };
 
-const StockSection = ({ title, live, stocks, navigation }: any) => (
-  <View style={styles.section}>
-    <SectionHeader
-      title={title}
-      live={live}
-      onViewAll={() =>
-        navigation.navigate('Watchlist')
-      }
-    />
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-      {stocks.map((s: any, i: number) => (
-        <StockCard key={`${s.symbol}-${i}`} stock={s} navigation={navigation} />
-      ))}
-    </ScrollView>
-  </View>
-);
+const StockSection = ({ title, live, stocks, navigation }: any) => {
+  if (!stocks || !stocks.length) return null;
+  return (
+    <View style={styles.section}>
+      <SectionHeader
+        title={title}
+        live={live}
+        onViewAll={() =>
+          navigation.navigate('Watchlist')
+        }
+      />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        {stocks.map((s: any, i: number) => (
+          <StockCard key={`${s.symbol}-${i}`} stock={s} navigation={navigation} />
+        ))}
+      </ScrollView>
+    </View>
+  );
+};
 
 const HomeIndexItem = ({ title, fallbackValue, fallbackChange, fallbackPct }: any) => {
   const { getIndex } = useMarketData();
@@ -193,10 +178,10 @@ const HomeIndexItem = ({ title, fallbackValue, fallbackChange, fallbackPct }: an
 const IndicesStrip = () => (
   <View style={styles.indicesStrip}>
     <View style={styles.indexItem}>
-      <HomeIndexItem title="NIFTY" fallbackValue="26,041.10" fallbackChange={119.9} fallbackPct={0.46} />
+      <HomeIndexItem title="NIFTY" fallbackValue="--" fallbackChange={0} fallbackPct={0} />
     </View>
     <View style={[styles.indexItem, styles.indexBorder]}>
-      <HomeIndexItem title="SENSEX" fallbackValue="84,906.94" fallbackChange={428.81} fallbackPct={0.51} />
+      <HomeIndexItem title="SENSEX" fallbackValue="--" fallbackChange={0} fallbackPct={0} />
     </View>
   </View>
 );
@@ -469,6 +454,7 @@ const CommoditiesSection = ({ navigation, live = true }: any) => (
 
 const NewsSection = ({ navigation }: any) => {
   const { getQuote } = useMarketData();
+  const { HOME_NEWS } = useStockLists();
   return (
     <View style={styles.section}>
       <SectionHeader title="Stocks in the News" onViewAll={() => navigation.navigate('TrendingNews')} />
@@ -508,19 +494,24 @@ const NewsSection = ({ navigation }: any) => {
   );
 };
 
-const BestEtfSection = ({ navigation }: any) => (
-  <View style={styles.section}>
-    <SectionHeader title="Find the Best ETF for You" onViewAll={() => navigation.navigate('Search', { filter: 'ETFs' })} />
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-      {HOME_BEST_ETFS.map((s, i) => (
-        <StockCard key={`${s.symbol}-${i}`} stock={s} navigation={navigation} />
-      ))}
-    </ScrollView>
-  </View>
-);
+const BestEtfSection = ({ navigation }: any) => {
+  const { HOME_BEST_ETFS } = useStockLists();
+  if (!HOME_BEST_ETFS.length) return null;
+  return (
+    <View style={styles.section}>
+      <SectionHeader title="Find the Best ETF for You" onViewAll={() => navigation.navigate('Search', { filter: 'ETFs' })} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        {HOME_BEST_ETFS.map((s, i) => (
+          <StockCard key={`${s.symbol}-${i}`} stock={s} navigation={navigation} />
+        ))}
+      </ScrollView>
+    </View>
+  );
+};
 
 const TradingSignalsSection = ({ navigation }: any) => {
   const { getQuote } = useMarketData();
+  const { HOME_TRADING_SIGNALS } = useStockLists();
   return (
     <View style={styles.section}>
       <SectionHeader title="Trading Signals" live onViewAll={() => navigation.navigate('Watchlist')} />
@@ -714,7 +705,26 @@ const UsStocksSection = ({ navigation }: any) => (
   </View>
 );
 
-const StocksFeed = ({ navigation }: any) => (
+const StocksFeed = ({ navigation }: any) => {
+  const {
+    HOME_INTERESTED,
+    HOME_TOP_MOVERS,
+    HOME_MOST_BOUGHT,
+    HOME_SIMILAR,
+    HOME_TOP_INTRADAY,
+    HOME_LARGE_CAP,
+    HOME_AFFORDABLE,
+    HOME_TOP_PERFORMERS,
+    HOME_RSI_OVERSOLD,
+    HOME_RSI_OVERBOUGHT,
+    HOME_ACTIVE_VOLUME,
+    HOME_ACTIVE_VALUE,
+    HOME_POPULAR_COMPANIES,
+    HOME_TRENDING_ETFS,
+    HOME_ETFS_BY_ANGEL,
+    HOME_MTF,
+  } = useStockLists();
+  return (
   <>
     <IndicesStrip />
     <SipBanner onPress={() => navigation.navigate('SipSetup', { name: MUTUAL_FUNDS[0].name, mode: 'SIP', minSip: MUTUAL_FUNDS[0].minSip, returns: MUTUAL_FUNDS[0].returns })} />
@@ -807,13 +817,16 @@ const StocksFeed = ({ navigation }: any) => (
     <LearningSection navigation={navigation} />
     <SavingsFooter />
   </>
-);
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                          F&O / MF / COMMODITY TABS                         */
 /* -------------------------------------------------------------------------- */
 
-const Fnofeed = ({ navigation }: any) => (
+const Fnofeed = ({ navigation }: any) => {
+  const { HOME_TOP_INTRADAY, HOME_TOP_PERFORMERS, HOME_ACTIVE_VALUE } = useStockLists();
+  return (
   <>
     <IndicesStrip />
     <View style={styles.section}>
@@ -852,9 +865,12 @@ const Fnofeed = ({ navigation }: any) => (
     <StockSection title="Most Active by Value" stocks={HOME_ACTIVE_VALUE} navigation={navigation} />
     <SavingsFooter />
   </>
-);
+  );
+};
 
-const MutualFundsFeed = ({ navigation }: any) => (
+const MutualFundsFeed = ({ navigation }: any) => {
+  const { HOME_TRENDING_ETFS, HOME_ETFS_BY_ANGEL } = useStockLists();
+  return (
   <>
     <SipBanner onPress={() => navigation.navigate('SipSetup', { name: MUTUAL_FUNDS[0].name, mode: 'SIP', minSip: MUTUAL_FUNDS[0].minSip, returns: MUTUAL_FUNDS[0].returns })} />
     <View style={styles.section}>
@@ -900,9 +916,12 @@ const MutualFundsFeed = ({ navigation }: any) => (
     <StockSection title="ETFs By Angel One" stocks={HOME_ETFS_BY_ANGEL} navigation={navigation} />
     <SavingsFooter />
   </>
-);
+  );
+};
 
-const CommodityFeed = ({ navigation }: any) => (
+const CommodityFeed = ({ navigation }: any) => {
+  const { HOME_POPULAR_COMPANIES, HOME_TOP_PERFORMERS } = useStockLists();
+  return (
   <>
     <TouchableOpacity
       style={styles.scalperBanner}
@@ -924,7 +943,8 @@ const CommodityFeed = ({ navigation }: any) => (
     <ToolsRow navigation={navigation} />
     <SavingsFooter />
   </>
-);
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                                  SCREEN                                    */

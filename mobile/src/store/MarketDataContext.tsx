@@ -13,81 +13,21 @@ import {
   fetchLiveIndices,
   fetchLiveQuotes,
   fetchLiveStatus,
+  fetchMarketInstruments,
   LiveIndex,
   LiveQuote,
   LiveStatus,
+  MarketInstrument,
 } from '../api/market';
 import { MARKET_POLL_INTERVAL_MS } from '../api/config';
-import {
-  WATCHLIST_STOCKS,
-  BUZZING_STOCKS,
-  MY_WATCHLIST_STOCKS,
-  HOME_INTERESTED,
-  HOME_TOP_MOVERS,
-  HOME_MOST_BOUGHT,
-  HOME_SIMILAR,
-  HOME_TOP_INTRADAY,
-  HOME_LARGE_CAP,
-  HOME_AFFORDABLE,
-  HOME_TOP_PERFORMERS,
-  HOME_RSI_OVERSOLD,
-  HOME_RSI_OVERBOUGHT,
-  HOME_ACTIVE_VOLUME,
-  HOME_ACTIVE_VALUE,
-  HOME_POPULAR_COMPANIES,
-  HOME_TRENDING_ETFS,
-  HOME_ETFS_BY_ANGEL,
-  HOME_MTF,
-  HOME_BEST_ETFS,
-  HOME_NEWS,
-  HOME_TRADING_SIGNALS,
-} from '../constants/data';
 
-/** Retry slower when the server / Angel One is offline so we don't spam it. */
+/** Retry slower when the server is offline so we don't spam it. */
 const OFFLINE_RETRY_MS = 30000;
 
-/** Every display symbol the app can show live prices for. */
-const STOCK_LISTS: any[] = [
-  WATCHLIST_STOCKS,
-  BUZZING_STOCKS,
-  MY_WATCHLIST_STOCKS,
-  HOME_INTERESTED,
-  HOME_TOP_MOVERS,
-  HOME_MOST_BOUGHT,
-  HOME_SIMILAR,
-  HOME_TOP_INTRADAY,
-  HOME_LARGE_CAP,
-  HOME_AFFORDABLE,
-  HOME_TOP_PERFORMERS,
-  HOME_RSI_OVERSOLD,
-  HOME_RSI_OVERBOUGHT,
-  HOME_ACTIVE_VOLUME,
-  HOME_ACTIVE_VALUE,
-  HOME_POPULAR_COMPANIES,
-  HOME_TRENDING_ETFS,
-  HOME_ETFS_BY_ANGEL,
-  HOME_MTF,
-  HOME_BEST_ETFS,
-  HOME_NEWS,
-  HOME_TRADING_SIGNALS,
-];
-
-function buildUniverse(): string[] {
-  const set = new Set<string>(['NIFTY', 'SENSEX', 'BANKNIFTY', 'FINNIFTY']);
-  for (const list of STOCK_LISTS) {
-    if (!Array.isArray(list)) continue;
-    for (const item of list) {
-      const sym = canonicalSymbol(item && item.symbol);
-      if (sym) set.add(sym);
-    }
-  }
-  return [...set];
-}
-
-export const LIVE_UNIVERSE: string[] = buildUniverse();
-
 export interface MarketDataValue {
-  /** Server / Angel One connection status (null until the first check completes). */
+  /** Instrument universe fetched from the server (no hardcoded symbols). */
+  instruments: MarketInstrument[];
+  /** Server / market data connection status (null until the first check completes). */
   status: LiveStatus | null;
   /** Live quotes keyed by canonical symbol (e.g. 'RELIANCE', 'NIFTY'). */
   quotes: Record<string, LiveQuote>;
@@ -110,6 +50,7 @@ export interface MarketDataValue {
 }
 
 const DEFAULT_VALUE: MarketDataValue = {
+  instruments: [],
   status: null,
   quotes: {},
   indices: {},
@@ -125,6 +66,7 @@ const DEFAULT_VALUE: MarketDataValue = {
 const MarketDataContext = createContext<MarketDataValue>(DEFAULT_VALUE);
 
 export const MarketDataProvider = ({ children }: { children: React.ReactNode }) => {
+  const [instruments, setInstruments] = useState<MarketInstrument[]>([]);
   const [status, setStatus] = useState<LiveStatus | null>(null);
   const [quotes, setQuotes] = useState<Record<string, LiveQuote>>({});
   const [indices, setIndices] = useState<Record<string, LiveIndex>>({});
@@ -135,18 +77,29 @@ export const MarketDataProvider = ({ children }: { children: React.ReactNode }) 
   const mountedRef = useRef(true);
   const inFlightRef = useRef(false);
   const liveRef = useRef(false);
+  const instrumentsRef = useRef<MarketInstrument[]>([]);
 
   const refresh = useCallback(async (): Promise<void> => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     if (mountedRef.current) setRefreshing(true);
     try {
-      const stRes = await fetchLiveStatus();
+      // Symbols come from the server API (NSE universe + Yahoo Finance in DB).
+      const [stRes, instrumentsRes] = await Promise.all([
+        fetchLiveStatus(),
+        fetchMarketInstruments(),
+      ]);
       if (!mountedRef.current) return;
+
+      if (instrumentsRes && instrumentsRes.length) {
+        instrumentsRef.current = instrumentsRes;
+        setInstruments(instrumentsRes);
+      }
+      // The endpoints accept both short symbols (RELIANCE) and .NS tickers.
       if (!stRes.ok) {
-        // Server unreachable - silently fall back to demo data.
+        // Server unreachable - keep whatever instruments were loaded earlier.
         setStatus({
-          source: 'angel_one',
+          source: 'yahoo_finance',
           readOnly: true,
           configured: false,
           connected: false,
@@ -164,8 +117,9 @@ export const MarketDataProvider = ({ children }: { children: React.ReactNode }) 
         return;
       }
 
+      const symbols = instrumentsRef.current.map(i => i.symbol).filter(Boolean);
       const [quotesRes, indexRes] = await Promise.all([
-        fetchLiveQuotes(LIVE_UNIVERSE),
+        fetchLiveQuotes(symbols),
         fetchLiveIndices(),
       ]);
       if (!mountedRef.current) return;
@@ -257,6 +211,7 @@ export const MarketDataProvider = ({ children }: { children: React.ReactNode }) 
 
   const value = useMemo<MarketDataValue>(
     () => ({
+      instruments,
       status,
       quotes,
       indices,
@@ -268,7 +223,7 @@ export const MarketDataProvider = ({ children }: { children: React.ReactNode }) 
       getQuote,
       getIndex,
     }),
-    [status, quotes, indices, isLive, lastUpdated, refreshing, refresh, getQuote, getIndex],
+    [instruments, status, quotes, indices, isLive, lastUpdated, refreshing, refresh, getQuote, getIndex],
   );
 
   return <MarketDataContext.Provider value={value}>{children}</MarketDataContext.Provider>;

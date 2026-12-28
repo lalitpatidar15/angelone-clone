@@ -11,15 +11,9 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
-import {
-  INDICES,
-  WATCHLIST_STOCKS,
-  BUZZING_STOCKS,
-  MY_WATCHLIST_STOCKS,
-  MUTUAL_FUNDS,
-  OPTION_CHAIN,
-} from '../constants/data';
+import { MUTUAL_FUNDS, OPTION_CHAIN } from '../constants/data';
 import { useMarketData } from '../store/MarketDataContext';
+import { useStockLists, useIndexList } from '../store/useStockLists';
 import { formatNumber, formatSigned, formatSignedPct } from '../api/market';
 
 /* -------------------------------------------------------------------------- */
@@ -36,16 +30,13 @@ const Section =  ({ title, children }: any) => (
 /*                              INDEX STRIP                                   */
 /* -------------------------------------------------------------------------- */
 const IndexStrip = () => {
-  const { getIndex } = useMarketData();
+  const indexList = useIndexList();
   return (
     <View style={styles.indexStrip}>
-      {INDICES.map((idx, i) => {
-        const live = getIndex(idx.name);
-        const value = live ? formatNumber(live.value) : idx.value;
-        const up = live ? live.change >= 0 : idx.up;
-        const change = live
-          ? `${formatSigned(live.change)} (${formatSignedPct(live.change_pct)})`
-          : idx.change;
+      {indexList.map((idx, i) => {
+        const value = idx.value;
+        const up = idx.up;
+        const change = idx.change;
         return (
           <View key={idx.name} style={[styles.indexItem, i === 1 && styles.indexBorder]}>
             <View style={styles.indexTopRow}>
@@ -166,6 +157,7 @@ const WatchlistScreen =  ({ navigation }: any) => {
   const [activeTab, setActiveTab] = useState('ANKIT');
   const [optionSide, setOptionSide] = useState('CALL');
   const { getQuote } = useMarketData();
+  const { WATCHLIST_STOCKS, BUZZING_STOCKS, MY_WATCHLIST_STOCKS } = useStockLists();
 
   const stocks =
     activeTab === 'buzzingstocks'
