@@ -25,7 +25,7 @@ const MONGODB_URI = 'mongodb+srv://lalitpatidar1524_db_user:hlMKB1S8jcZ2tL6w@clu
 
 const app = express();
 
-app.use(cors());
+app.use(cors({ origin: true }));
 app.use(express.json());
 
 /* ------------------------------ auth helpers ------------------------------ */
