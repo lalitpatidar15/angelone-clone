@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Environment / secrets (keep the example file)
+.env
+.env.*
+!.env.example
+
+# Server runtime data (SQLite DB, Angel One scrip master cache)
+server/data/
+
+# Build output
+admin/dist/
+admin/dist-ssr/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/.gradle/
+mobile/android/.cxx/
+mobile/android/local.properties
+mobile/ios/build/
+mobile/ios/Pods/
+
+# Logs / OS / editor
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
