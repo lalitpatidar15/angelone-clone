@@ -36,14 +36,7 @@ const allowedOrigins = [
 
 app.use(
   cors({
-    origin: (origin, callback) => {
-      // Allow localhost for development, and specific Vercel domains for production
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error('Not allowed by CORS'));
-      }
-    },
+    origin: allowedOrigins,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
@@ -358,6 +351,14 @@ app.use('/api', async (req, res, next) => {
 });
 
 /* ---------------------------------- Auth ---------------------------------- */
+
+// Handle OPTIONS preflight for login route explicitly (browsers block redirect responses for preflight)
+app.options('/api/auth/login', async (req, res) => {
+  res.set('Access-Control-Allow-Origin', allowedOrigins.includes(req.headers.origin || '') ? req.headers.origin || '' : allowedOrigins[0] || '');
+  res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.status(200).send();
+});
 
 app.post('/api/auth/login', async (req, res) => {
   const { client_id, password } = req.body || {};
