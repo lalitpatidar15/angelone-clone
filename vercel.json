@@ -1,5 +1,4 @@
 {
-  "framework": "other",
   "routes": [
     { "source": "/api/(.*)", "destination": "server/index.js" },
     { "source": "/admin(.*)", "destination": "admin/src/App.jsx" },
