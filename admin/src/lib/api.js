@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 // Hardcoded API URL (no env vars required)
-const BASE_URL = 'https://server-gq2poakty-lalit-patidars-projects.vercel.app';
+const BASE_URL = 'https://angelone-clone-three.vercel.app';
 
 const api = axios.create({
   baseURL: BASE_URL + '/api',

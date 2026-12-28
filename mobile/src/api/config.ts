@@ -17,7 +17,7 @@ import { Platform } from 'react-native';
  */
 
 /** Leave empty ('') to use the local dev server. Set to your Vercel server URL. */
-export const API_BASE_URL_OVERRIDE: string = 'https://server-gq2poakty-lalit-patidars-projects.vercel.app';
+export const API_BASE_URL_OVERRIDE: string = 'https://angelone-clone-three.vercel.app';
 
 export const API_BASE_URL: string =
   API_BASE_URL_OVERRIDE ||
