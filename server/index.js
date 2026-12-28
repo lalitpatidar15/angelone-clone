@@ -27,7 +27,9 @@ const app = express();
 
 const allowedOrigins = [
   'https://server-gq2poakty-lalit-patidars-projects.vercel.app',
-  'https://admin-tdxu-exla3k0i9-lalit-patidars-projects.vercel.app',
+  'https://admin-tdxu.vercel.app',
+  'https://admin-tdxu-git-main-lalit-patidars-projects.vercel.app',
+  'https://admin-tdxu-m8k15x9tr-lalit-patidars-projects.vercel.app',
   'http://localhost:4000',
   'http://127.0.0.1:4000',
 ];
