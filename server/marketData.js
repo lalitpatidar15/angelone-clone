@@ -391,7 +391,8 @@ export async function searchYahooScrips(query, exchange = 'NSE') {
   const filtered = rows.filter((r) => {
     const s = String(r.symbol || '');
     if (!s) return false;
-    return s.endsWith(preferred) || (!s.includes('.') && !s.startsWith('^'));
+    // Yahoo returns US tickers without a suffix; NSE/BSE scrips carry .NS / .BO.
+    return s.endsWith(preferred);
   });
   return filtered.slice(0, 12).map((r) => ({
     symbol: plainSymbol(r.symbol),

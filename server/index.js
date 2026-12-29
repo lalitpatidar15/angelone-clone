@@ -25,6 +25,23 @@ import {
   getAngelStatus,
   warmAngel,
 } from './angelOne.js';
+import {
+  getPublicOptionChain,
+  getMutualFunds,
+  getMutualFundDetail,
+  getIpos,
+  getBonds,
+  getCurrencies,
+  getCommodities,
+  getGlobalMarkets,
+  getSectors,
+  getNews,
+  getMarketSummary,
+  getResearch,
+  getFiiDii,
+  getUsStocks,
+  getHomeContent,
+} from './contentData.js';
 
 // Hardcoded configuration (no .env required - works out of the box)
 const PORT = 4000;
@@ -361,11 +378,23 @@ app.get('/api/market/live/option-chain', async (req, res) => {
   const symbol = String(req.query.symbol || '').trim();
   const expiry = req.query.expiry ? String(req.query.expiry).trim() : undefined;
   if (!symbol) return res.status(400).json({ error: 'symbol is required' });
+  let angelError = null;
   try {
     const data = await getLiveOptionChain(symbol, expiry);
-    res.json({ source: 'angel_one', readOnly: true, ...data });
+    return res.json({ source: 'angel_one', readOnly: true, ...data });
   } catch (e) {
-    res.status(502).json({ source: 'angel_one', error: e.message || 'Live option chain unavailable' });
+    angelError = e;
+  }
+  // Angel One SmartAPI is not configured / failed: use the real Groww
+  // NSE/BSE option-chain feed (live quotes + OI + Greeks, same contracts).
+  try {
+    const data = await getPublicOptionChain(symbol, expiry);
+    return res.json({ ...data, fallbackReason: angelError?.message || null });
+  } catch (e2) {
+    return res.status(502).json({
+      source: 'groww',
+      error: e2.message || angelError?.message || 'Live option chain unavailable',
+    });
   }
 });
 
@@ -384,6 +413,65 @@ app.get('/api/market/live/search', async (req, res) => {
     }
   }
 });
+
+/* -------------------- Public product / market content (no DB) -------------- */
+// All values come from real public feeds (AMFI/mfapi.in, Groww NSE/BSE pages,
+// Yahoo Finance, NSE). Shared admin-controlled data (orders, positions, funds,
+// trades, ledger) stays in the database-backed /api routes below.
+
+async function sendContent(res, loader, fallbackError) {
+  try {
+    const data = await loader();
+    return res.json({ readOnly: true, ...data });
+  } catch (e) {
+    return res.status(502).json({ error: e.message || fallbackError || 'Content unavailable' });
+  }
+}
+
+app.get('/api/content/home', (req, res) => sendContent(res, () => getHomeContent(), 'Home content unavailable'));
+
+app.get('/api/content/mutual-funds', (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const limit = parseInt(req.query.limit, 10) || 8;
+  const sort = String(req.query.sort || '').trim();
+  return sendContent(res, async () => {
+    const funds = await getMutualFunds({ q, limit, sort });
+    return { source: 'amfi_mfapi', funds, count: funds.length, ts: new Date().toISOString() };
+  }, 'Mutual funds unavailable');
+});
+
+app.get('/api/content/mutual-funds/:code', (req, res) =>
+  sendContent(res, async () => {
+    const fund = await getMutualFundDetail(req.params.code);
+    return { source: 'amfi_mfapi', fund, ts: new Date().toISOString() };
+  }, 'Mutual fund details unavailable'),
+);
+
+app.get('/api/content/ipos', (req, res) => sendContent(res, () => getIpos(), 'IPO data unavailable'));
+
+app.get('/api/content/bonds', (req, res) => sendContent(res, () => getBonds(), 'Bond listings unavailable'));
+
+app.get('/api/content/currencies', (req, res) => sendContent(res, () => getCurrencies(), 'Currency quotes unavailable'));
+
+app.get('/api/content/commodities', (req, res) => sendContent(res, () => getCommodities(), 'Commodity quotes unavailable'));
+
+app.get('/api/content/global-markets', (req, res) => sendContent(res, () => getGlobalMarkets(), 'Global markets unavailable'));
+
+app.get('/api/content/sectors', (req, res) => sendContent(res, () => getSectors(), 'Sector data unavailable'));
+
+app.get('/api/content/news', (req, res) => {
+  const limit = parseInt(req.query.limit, 10) || 16;
+  const category = String(req.query.category || '').trim();
+  return sendContent(res, () => getNews({ limit, category }), 'News unavailable');
+});
+
+app.get('/api/content/market-summary', (req, res) => sendContent(res, () => getMarketSummary(), 'Market summary unavailable'));
+
+app.get('/api/content/research', (req, res) => sendContent(res, () => getResearch(), 'Research data unavailable'));
+
+app.get('/api/content/fii-dii', (req, res) => sendContent(res, () => getFiiDii(), 'FII/DII data unavailable from NSE'));
+
+app.get('/api/content/us-stocks', (req, res) => sendContent(res, () => getUsStocks(), 'US stocks unavailable'));
 
 /* --------------------- database-ready middleware (rest) -------------------- */
 
