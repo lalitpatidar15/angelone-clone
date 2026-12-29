@@ -16,10 +16,17 @@ export default function Login() {
     setError('');
     setLoading(true);
     try {
-      const user = await login(clientId.trim(), password);
-      navigate(user.role === 'admin' ? '/' : '/');
+      await login(clientId.trim(), password);
+      navigate('/');
     } catch (err) {
-      setError(err?.response?.data?.error || 'Login failed. Please check your credentials.');
+      const apiError = err?.response?.data?.error;
+      const fallback =
+        err?.message === 'Network Error'
+          ? 'Cannot reach the API server. Check your internet connection and try again.'
+          : err?.code === 'ECONNABORTED'
+            ? 'Login request timed out. Please try again.'
+            : 'Login failed. Please check your credentials.';
+      setError(apiError || fallback);
     } finally {
       setLoading(false);
     }
@@ -102,9 +109,9 @@ export default function Login() {
           </form>
 
           <div className="login-hint">
-            <strong>Demo credentials</strong><br />
-            Admin: <strong>A000001</strong> / <strong>admin123</strong><br />
-            User: <strong>R123456</strong> / <strong>user123</strong>
+            <strong>Admin credentials</strong><br />
+            Client ID: <strong>A000001</strong> / Password: <strong>admin123</strong><br />
+            Client accounts (e.g. R123456) can only sign in to the mobile app, not this admin console.
           </div>
 
           <div className="login-footer">

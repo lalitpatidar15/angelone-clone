@@ -2,7 +2,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   LayoutDashboard, Users, ShoppingBag, Briefcase, ArrowLeftRight,
-  CandlestickChart, LogOut, Bell, Search, Wallet, FileText
+  CandlestickChart, LogOut, Bell, Search, Wallet, FileText, Plug
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import api from '../lib/api';
@@ -15,6 +15,7 @@ const nav = [
   { to: '/trades', label: 'Trades', icon: ArrowLeftRight },
   { to: '/statements', label: 'Statements', icon: FileText },
   { to: '/instruments', label: 'Market', icon: CandlestickChart },
+  { to: '/angel-one', label: 'Angel One', icon: Plug },
 ];
 
 export default function Layout() {
@@ -43,7 +44,9 @@ export default function Layout() {
     '/orders': 'Orders',
     '/positions': 'Positions',
     '/trades': 'Trade Book',
+    '/statements': 'Statements',
     '/instruments': 'Market & Instruments',
+    '/angel-one': 'Angel One Connector',
   };
   const pageTitle = titleMap[location.pathname] || 'Admin';
 

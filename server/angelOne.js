@@ -50,7 +50,7 @@ const ROUTES = {
 };
 
 /* ------------------------------- config --------------------------------- */
-export function getAngelConfig() {
+function envAngelConfig() {
   return {
     apiKey: (process.env.ANGEL_API_KEY || '').trim(),
     clientCode: (process.env.ANGEL_CLIENT_CODE || '').trim().toUpperCase(),
@@ -61,6 +61,63 @@ export function getAngelConfig() {
     localIp: (process.env.ANGEL_CLIENT_LOCAL_IP || '127.0.0.1').trim(),
     publicIp: (process.env.ANGEL_CLIENT_PUBLIC_IP || '127.0.0.1').trim(),
     mac: (process.env.ANGEL_MAC_ADDRESS || '00:00:00:00:00:00').trim(),
+  };
+}
+
+/** Normalize a config object coming from the admin panel / database. */
+export function normalizeAngelConfig(input = {}) {
+  const s = (v, fallback = '') => String(v ?? fallback).trim();
+  return {
+    apiKey: s(input.apiKey),
+    clientCode: s(input.clientCode).toUpperCase(),
+    password: s(input.password),
+    totpSecret: s(input.totpSecret).replace(/\s+/g, ''),
+    jwtToken: s(input.jwtToken),
+    refreshToken: s(input.refreshToken),
+    localIp: s(input.localIp, '127.0.0.1') || '127.0.0.1',
+    publicIp: s(input.publicIp, '127.0.0.1') || '127.0.0.1',
+    mac: s(input.mac, '00:00:00:00:00:00') || '00:00:00:00:00:00',
+  };
+}
+
+/**
+ * Credentials saved from the Admin -> Angel One connector (stored in MongoDB).
+ * When set they take precedence over server/.env; empty stored fields fall back
+ * to the environment variables.
+ */
+let runtimeConfig = null;
+
+export function setAngelConfig(input) {
+  const next = input ? normalizeAngelConfig(input) : null;
+  const changed = JSON.stringify(runtimeConfig) !== JSON.stringify(next);
+  runtimeConfig = next;
+  if (changed) {
+    // Credentials changed: drop any cached SmartAPI session and retry state.
+    resetSession();
+    lastLoginError = null;
+    lastLoginFailAt = 0;
+    scrip.error = null;
+    scrip.failedAt = 0;
+  }
+}
+
+export function getAngelConfig() {
+  const env = envAngelConfig();
+  if (!runtimeConfig) return env;
+  const pick = (k) => {
+    const v = runtimeConfig[k];
+    return v !== undefined && v !== null && String(v).trim() !== '' ? String(v).trim() : env[k];
+  };
+  return {
+    apiKey: pick('apiKey'),
+    clientCode: pick('clientCode').toUpperCase(),
+    password: pick('password'),
+    totpSecret: pick('totpSecret').replace(/\s+/g, ''),
+    jwtToken: pick('jwtToken'),
+    refreshToken: pick('refreshToken'),
+    localIp: pick('localIp') || '127.0.0.1',
+    publicIp: pick('publicIp') || '127.0.0.1',
+    mac: pick('mac') || '00:00:00:00:00:00',
   };
 }
 
@@ -306,7 +363,7 @@ function ensureSession() {
   if (!isAngelConfigured(cfg)) {
     return Promise.reject(
       new Error(
-        'Angel One SmartAPI is not configured on the server. Set ANGEL_API_KEY, ANGEL_CLIENT_CODE, ANGEL_PASSWORD and ANGEL_TOTP_SECRET in server/.env.',
+        'Angel One SmartAPI is not configured. Add credentials in Admin -> Angel One (or set ANGEL_API_KEY, ANGEL_CLIENT_CODE, ANGEL_PASSWORD and ANGEL_TOTP_SECRET in server/.env).',
       ),
     );
   }
@@ -486,6 +543,9 @@ async function ensureScripMaster() {
   if (scrip.loaded) return;
   if (scrip.loading) return scrip.loading;
   if (scrip.error && Date.now() - scrip.failedAt < SCRIP_RETRY_MS) throw new Error(scrip.error);
+  // Verify the SmartAPI session BEFORE downloading the ~40 MB scrip master so
+  // wrong credentials fail fast and the server falls back to Yahoo/Groww.
+  await ensureSession();
 
   scrip.loading = (async () => {
     let raw = null;
@@ -1025,7 +1085,7 @@ export async function getAngelStatus() {
       ...base,
       connected: false,
       message:
-        'Angel One SmartAPI is not configured on the server. Add ANGEL_API_KEY, ANGEL_CLIENT_CODE, ANGEL_PASSWORD and ANGEL_TOTP_SECRET to server/.env.',
+        'Angel One SmartAPI is not configured. Add credentials in Admin -> Angel One (or set ANGEL_API_KEY, ANGEL_CLIENT_CODE, ANGEL_PASSWORD and ANGEL_TOTP_SECRET in server/.env).',
     };
   }
   try {
@@ -1037,6 +1097,59 @@ export async function getAngelStatus() {
     };
   } catch (e) {
     return { ...base, connected: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Validate Angel One credentials by performing a read-only SmartAPI login
+ * (and token check). Used by the admin connector "Test connection" button.
+ * Never mutates the live session/config.
+ */
+export async function verifyAngelCredentials(input) {
+  const env = envAngelConfig();
+  const incoming = input ? normalizeAngelConfig(input) : normalizeAngelConfig();
+  const cfg = {
+    apiKey: incoming.apiKey || env.apiKey,
+    clientCode: (incoming.clientCode || env.clientCode).toUpperCase(),
+    password: incoming.password || env.password,
+    totpSecret: (incoming.totpSecret || env.totpSecret).replace(/\s+/g, ''),
+    jwtToken: incoming.jwtToken || env.jwtToken,
+    refreshToken: incoming.refreshToken || env.refreshToken,
+    localIp: incoming.localIp || env.localIp || '127.0.0.1',
+    publicIp: incoming.publicIp || env.publicIp || '127.0.0.1',
+    mac: incoming.mac || env.mac || '00:00:00:00:00:00',
+  };
+  if (!cfg.apiKey || !cfg.clientCode) {
+    return { ok: false, message: 'Angel One API key and Client Code are required.' };
+  }
+  if (!(cfg.jwtToken || (cfg.password && cfg.totpSecret) || cfg.refreshToken)) {
+    return {
+      ok: false,
+      message: 'Enter your Angel One PIN/password + TOTP secret, or a refresh token / JWT token.',
+    };
+  }
+  try {
+    if (cfg.password && cfg.totpSecret) {
+      await loginWithPassword(cfg);
+    } else if (cfg.refreshToken) {
+      await loginWithRefreshToken(cfg);
+    } else {
+      const { ok, status, json } = await rawSmartCall(ROUTES.SEARCH_SCRIP, {
+        method: 'POST',
+        body: { exchange: 'NSE', symbol: 'RELIANCE' },
+        token: cfg.jwtToken,
+        cfg,
+      });
+      if (!ok || !json || json.status === false) {
+        throw new Error(json?.message || `Angel One token check failed (HTTP ${status})`);
+      }
+    }
+    return {
+      ok: true,
+      message: 'Angel One SmartAPI login successful. Live market data will use Angel One.',
+    };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
 }
 

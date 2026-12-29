@@ -23,6 +23,11 @@ import {
   getLiveOptionChain,
   searchAngelScrip,
   getAngelStatus,
+  getAngelConfig,
+  setAngelConfig,
+  normalizeAngelConfig,
+  isAngelConfigured,
+  verifyAngelCredentials,
   warmAngel,
 } from './angelOne.js';
 import {
@@ -296,7 +301,7 @@ app.get('/api/market/live/status', async (req, res) => {
       connected: !!(st && st.connected),
       message: st?.message || null,
     },
-    message: 'Using Yahoo Finance fallback (Angel One SmartAPI is not configured on the server).',
+    message: 'Using Yahoo Finance fallback (Angel One SmartAPI is not connected. Add credentials in Admin -> Angel One).',
   });
 });
 
@@ -477,6 +482,51 @@ app.get('/api/content/us-stocks', (req, res) => sendContent(res, () => getUsStoc
 
 let readyPromise = null;
 
+/* ------------------------- Angel One connector config ---------------------- */
+const ANGEL_SETTINGS_KEY = 'angel_config';
+let angelConfigLoadedAt = 0;
+
+function maskSecret(value) {
+  const s = String(value || '');
+  if (!s) return '';
+  if (s.length <= 4) return '••••';
+  return `${'•'.repeat(Math.min(8, s.length - 4))}${s.slice(-4)}`;
+}
+
+function publicAngelConfig(cfg, stored) {
+  const c = cfg || {};
+  const storedCfg = stored && typeof stored === 'object' ? stored : null;
+  return {
+    apiKey: maskSecret(c.apiKey),
+    hasApiKey: !!c.apiKey,
+    clientCode: c.clientCode || '',
+    hasPassword: !!c.password,
+    hasTotpSecret: !!c.totpSecret,
+    hasJwtToken: !!c.jwtToken,
+    hasRefreshToken: !!c.refreshToken,
+    localIp: c.localIp || '127.0.0.1',
+    publicIp: c.publicIp || '127.0.0.1',
+    mac: c.mac || '00:00:00:00:00:00',
+    source: storedCfg ? 'admin' : isAngelConfigured(c) ? 'env' : 'none',
+    configured: isAngelConfigured(c),
+    updated_at: storedCfg?.updated_at || null,
+    updated_by: storedCfg?.updated_by || null,
+  };
+}
+
+/** Load Angel One credentials saved from the admin panel into the runtime. */
+async function loadAngelConfig(db, { force = false } = {}) {
+  if (!force && Date.now() - angelConfigLoadedAt < 5000) return;
+  angelConfigLoadedAt = Date.now();
+  try {
+    const doc = await db.collection('settings').findOne({ key: ANGEL_SETTINGS_KEY });
+    const stored = doc?.value && typeof doc.value === 'object' ? doc.value : null;
+    setAngelConfig(stored);
+  } catch (e) {
+    console.warn('[angel-one] could not load saved credentials:', e.message);
+  }
+}
+
 /**
  * Connect to MongoDB, make sure indexes exist and seed demo data once.
  * Cached per process so warm serverless invocations reuse the same connection.
@@ -487,6 +537,7 @@ function ready() {
       const database = await connectDb();
       await ensureIndexes(database);
       await seedIfNeeded(database);
+      await loadAngelConfig(database, { force: true });
       return database;
     })().catch((err) => {
       readyPromise = null;
@@ -499,6 +550,7 @@ function ready() {
 app.use('/api', async (req, res, next) => {
   try {
     req.db = await ready();
+    await loadAngelConfig(req.db);
     next();
   } catch (e) {
     console.error('[mongo] database unavailable:', e.message);
@@ -548,7 +600,7 @@ app.get('/api/market/instruments', async (req, res) => {
 app.post('/api/auth/login', async (req, res) => {
   const { client_id, password } = req.body || {};
   if (!client_id || !password) return res.status(400).json({ error: 'client_id and password required' });
-  const user = await req.db.collection('users').findOne({ client_id: String(client_id).toUpperCase() });
+  const user = await req.db.collection('users').findOne({ client_id: String(client_id).trim().toUpperCase() });
   if (!user) return res.status(401).json({ error: 'Invalid credentials' });
   if (user.status !== 'active') return res.status(403).json({ error: 'Account is blocked' });
   if (!bcrypt.compareSync(String(password), user.password_hash)) return res.status(401).json({ error: 'Invalid credentials' });
@@ -1210,6 +1262,105 @@ app.post('/api/admin/orders/place', auth, adminOnly, async (req, res) => {
 app.get('/api/admin/ledger/:userId', auth, adminOnly, async (req, res) => {
   const rows = await req.db.collection('ledger').find({ user_id: req.params.userId }, NO_ID).sort({ created_at: -1 }).toArray();
   res.json({ ledger: rows });
+});
+
+/* --------------------------- Angel One connector -------------------------- */
+// Admin can connect their Angel One SmartAPI account here. Credentials are
+// stored in MongoDB (settings collection) and used ONLY for read-only market
+// data (quotes, candles, option chain, scrip search). Orders/funds/holdings
+// remain admin/database controlled.
+
+function buildEffectiveAngelConfig(body, existing) {
+  const incoming = normalizeAngelConfig(body || {});
+  const base = existing ? normalizeAngelConfig(existing) : normalizeAngelConfig();
+  return normalizeAngelConfig({
+    apiKey: incoming.apiKey || base.apiKey,
+    clientCode: incoming.clientCode || base.clientCode,
+    password: incoming.password || base.password,
+    totpSecret: incoming.totpSecret || base.totpSecret,
+    jwtToken: incoming.jwtToken || base.jwtToken,
+    refreshToken: incoming.refreshToken || base.refreshToken,
+    localIp: body && body.localIp !== undefined ? incoming.localIp : base.localIp,
+    publicIp: body && body.publicIp !== undefined ? incoming.publicIp : base.publicIp,
+    mac: body && body.mac !== undefined ? incoming.mac : base.mac,
+  });
+}
+
+app.get('/api/admin/angel', auth, adminOnly, async (req, res) => {
+  try {
+    const doc = await req.db.collection('settings').findOne({ key: ANGEL_SETTINGS_KEY });
+    const stored = doc?.value && typeof doc.value === 'object' ? doc.value : null;
+    res.json({ readOnly: true, ...publicAngelConfig(getAngelConfig(), stored) });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not load Angel One settings' });
+  }
+});
+
+app.put('/api/admin/angel', auth, adminOnly, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const col = req.db.collection('settings');
+    const doc = await col.findOne({ key: ANGEL_SETTINGS_KEY });
+    const existing = doc?.value && typeof doc.value === 'object' ? doc.value : null;
+    const next = buildEffectiveAngelConfig(body, existing);
+    if (!next.apiKey || !next.clientCode) {
+      return res.status(400).json({ error: 'Angel One API key and Client Code are required.' });
+    }
+    if (!(next.jwtToken || (next.password && next.totpSecret) || next.refreshToken)) {
+      return res.status(400).json({
+        error: 'Provide your Angel One PIN/password + TOTP secret, or a refresh token / JWT token.',
+      });
+    }
+    const value = {
+      ...next,
+      updated_at: new Date().toISOString(),
+      updated_by: req.user?.client_id || 'admin',
+    };
+    await col.updateOne(
+      { key: ANGEL_SETTINGS_KEY },
+      { $set: { key: ANGEL_SETTINGS_KEY, value } },
+      { upsert: true },
+    );
+    setAngelConfig(next);
+    angelConfigLoadedAt = Date.now();
+    res.json({
+      ok: true,
+      message: 'Angel One API credentials saved. Live market data will now try Angel One SmartAPI first.',
+      readOnly: true,
+      ...publicAngelConfig(getAngelConfig(), value),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not save Angel One settings' });
+  }
+});
+
+app.post('/api/admin/angel/test', auth, adminOnly, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const doc = await req.db.collection('settings').findOne({ key: ANGEL_SETTINGS_KEY });
+    const existing = doc?.value && typeof doc.value === 'object' ? doc.value : null;
+    const candidate = buildEffectiveAngelConfig(body, existing);
+    const result = await verifyAngelCredentials(candidate);
+    res.json({ readOnly: true, ...result, error: result.ok ? undefined : result.message });
+  } catch (e) {
+    res.status(502).json({ ok: false, error: e.message || 'Angel One connection test failed', message: e.message });
+  }
+});
+
+app.delete('/api/admin/angel', auth, adminOnly, async (req, res) => {
+  try {
+    await req.db.collection('settings').deleteOne({ key: ANGEL_SETTINGS_KEY });
+    setAngelConfig(null);
+    angelConfigLoadedAt = Date.now();
+    res.json({
+      ok: true,
+      message: 'Saved Angel One credentials removed. Using the public fallback feed.',
+      readOnly: true,
+      ...publicAngelConfig(getAngelConfig(), null),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not remove Angel One settings' });
+  }
 });
 
 /* --------------------------- 404 + error handler -------------------------- */

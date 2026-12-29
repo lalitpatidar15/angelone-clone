@@ -28,10 +28,20 @@ export function AuthProvider({ children }) {
 
   const login = async (client_id, password) => {
     const res = await api.post('/auth/login', { client_id, password });
+    const loggedIn = res.data.user;
+    if (loggedIn?.role !== 'admin') {
+      const err = new Error('Admin access only');
+      err.response = {
+        data: {
+          error: 'This is a client account, not an admin account. Sign in with the admin Client ID (A000001).',
+        },
+      };
+      throw err;
+    }
     localStorage.setItem('ao_token', res.data.token);
-    localStorage.setItem('ao_user', JSON.stringify(res.data.user));
-    setUser(res.data.user);
-    return res.data.user;
+    localStorage.setItem('ao_user', JSON.stringify(loggedIn));
+    setUser(loggedIn);
+    return loggedIn;
   };
 
   const logout = () => {

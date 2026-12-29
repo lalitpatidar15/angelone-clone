@@ -8,6 +8,8 @@ import Orders from './pages/Orders';
 import Positions from './pages/Positions';
 import Trades from './pages/Trades';
 import Instruments from './pages/Instruments';
+import Statements from './pages/Statements';
+import AngelOne from './pages/AngelOne';
 
 function Protected({ children }) {
   const { user, loading } = useAuth();
@@ -43,7 +45,9 @@ export default function App() {
             <Route path="orders" element={<Orders />} />
             <Route path="positions" element={<Positions />} />
             <Route path="trades" element={<Trades />} />
+            <Route path="statements" element={<Statements />} />
             <Route path="instruments" element={<Instruments />} />
+            <Route path="angel-one" element={<AngelOne />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
