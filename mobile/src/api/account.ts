@@ -187,6 +187,79 @@ export function loginRequest(clientId: string, password: string): Promise<ApiRes
   });
 }
 
+export interface OtpSendResult {
+  ok: boolean;
+  mobile: string;
+  email?: string | null;
+  dev_otp: string;
+  expires_in: number;
+  pin_set: boolean;
+  name: string;
+  client_id: string;
+}
+
+/** POST /api/auth/otp/send - request OTP for a mobile number or Client ID. */
+export function sendOtpRequest(payload: {
+  mobile?: string;
+  client_id?: string;
+}): Promise<ApiResult<OtpSendResult>> {
+  return request<OtpSendResult>('/auth/otp/send', {
+    method: 'POST',
+    body: payload,
+    timeoutMs: 15000,
+  });
+}
+
+export interface OtpVerifyResult {
+  ok: boolean;
+  pin_token: string;
+  pin_set: boolean;
+  mobile: string;
+  user: {
+    id: string;
+    name: string;
+    phone?: string;
+    client_id?: string;
+    email?: string | null;
+  };
+}
+
+/** POST /api/auth/otp/verify - verify the 6-digit OTP. */
+export function verifyOtpRequest(
+  mobile: string,
+  otp: string,
+): Promise<ApiResult<OtpVerifyResult>> {
+  return request<OtpVerifyResult>('/auth/otp/verify', {
+    method: 'POST',
+    body: { mobile, otp },
+    timeoutMs: 15000,
+  });
+}
+
+/** POST /api/auth/pin/verify - unlock with the 4-digit login PIN. */
+export function verifyPinRequest(
+  pinToken: string,
+  pin: string,
+): Promise<ApiResult<{ token: string; user: AccountUser }>> {
+  return request<{ token: string; user: AccountUser }>('/auth/pin/verify', {
+    method: 'POST',
+    body: { pin_token: pinToken, pin },
+    timeoutMs: 15000,
+  });
+}
+
+/** POST /api/auth/pin/set - first-time 4-digit login PIN setup. */
+export function setPinRequest(
+  pinToken: string,
+  pin: string,
+): Promise<ApiResult<{ token: string; user: AccountUser }>> {
+  return request<{ token: string; user: AccountUser }>('/auth/pin/set', {
+    method: 'POST',
+    body: { pin_token: pinToken, pin },
+    timeoutMs: 15000,
+  });
+}
+
 /** GET /api/me. */
 export async function fetchMe(token: string): Promise<AccountUser | null> {
   const res = await request<{ user: AccountUser }>('/me', { token });

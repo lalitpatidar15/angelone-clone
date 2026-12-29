@@ -1,161 +1,417 @@
-import React from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   TouchableOpacity,
   StyleSheet,
   StatusBar,
+  ActivityIndicator,
 } from 'react-native';
-import { colors } from '../theme/colors';
-import { globalStyles } from '../theme/styles';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { colors } from '../theme/colors';
 import Text from '../components/AppText';
 import AppIcon from '../components/Icon';
+import { setPinRequest, verifyPinRequest } from '../api/account';
 import { useSession } from '../store/SessionContext';
 
-const PinScreen = ({ navigation }: any) => {
-  const { token, user } = useSession();
-  const signedIn = !!(token && user);
-  const displayName = signedIn ? user!.name : 'Not signed in';
-  const initials = signedIn
-    ? user!.name
+const PIN_LENGTH = 4;
+const KEYS: string[][] = [
+  ['1', '2', '3'],
+  ['4', '5', '6'],
+  ['7', '8', '9'],
+  ['', '0', 'del'],
+];
+
+const PinScreen = ({ navigation, route }: any) => {
+  const params = route?.params || {};
+  const pinToken: string = params.pinToken || '';
+  const pinSet: boolean = !!params.pinSet;
+  const name: string = params.name || '';
+  const phone: string = params.phone || params.mobile || '';
+  const clientId: string = params.clientId || '';
+
+  const { applySession, logout } = useSession();
+
+  // 'unlock' when the account already has a login PIN, otherwise first-time
+  // 'set' followed by 'confirm'.
+  const [phase, setPhase] = useState<'unlock' | 'set' | 'confirm'>(
+    pinSet ? 'unlock' : 'set',
+  );
+  const [pin, setPin] = useState('');
+  const [firstPin, setFirstPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const initials = useMemo(
+    () =>
+      (name || 'User')
         .split(/\s+/)
         .map(w => w[0])
         .join('')
         .slice(0, 2)
-        .toUpperCase()
-    : '--';
+        .toUpperCase(),
+    [name],
+  );
+
+  const finishWith = useCallback(
+    (token: string, user: any) => {
+      applySession(token, user);
+      navigation.replace('Biometrics');
+    },
+    [applySession, navigation],
+  );
+
+  const submitPin = useCallback(
+    async (value: string) => {
+      setBusy(true);
+      setError('');
+      if (phase === 'set') {
+        setFirstPin(value);
+        setPin('');
+        setPhase('confirm');
+        setBusy(false);
+        return;
+      }
+      if (phase === 'confirm') {
+        if (value !== firstPin) {
+          setError('PINs do not match. Please try again.');
+          setFirstPin('');
+          setPin('');
+          setPhase('set');
+          setBusy(false);
+          return;
+        }
+        const res = await setPinRequest(pinToken, value);
+        setBusy(false);
+        if (!res.ok) {
+          setError(res.error || 'Could not set PIN');
+          setPin('');
+          setFirstPin('');
+          setPhase('set');
+          return;
+        }
+        finishWith(res.data.token, res.data.user);
+        return;
+      }
+      // unlock with existing PIN
+      const res = await verifyPinRequest(pinToken, value);
+      setBusy(false);
+      if (!res.ok) {
+        setError(res.error || 'Incorrect PIN');
+        setPin('');
+        return;
+      }
+      finishWith(res.data.token, res.data.user);
+    },
+    [phase, firstPin, pinToken, finishWith],
+  );
+
+  const onKey = (key: string) => {
+    if (busy || !pinToken) return;
+    if (key === 'del') {
+      setPin(p => p.slice(0, -1));
+      if (error) setError('');
+      return;
+    }
+    if (key === '' || pin.length >= PIN_LENGTH) return;
+    const next = pin + key;
+    setPin(next);
+    if (error) setError('');
+    if (next.length === PIN_LENGTH) {
+      // let the last dot render, then submit
+      setBusy(true);
+      setTimeout(() => submitPin(next), 120);
+    }
+  };
+
+  const title =
+    phase === 'unlock'
+      ? 'Unlock using PIN'
+      : phase === 'set'
+      ? 'Set your Login PIN'
+      : 'Confirm your Login PIN';
+  const subtitle =
+    phase === 'unlock'
+      ? 'Enter your 4-digit Login PIN to continue'
+      : phase === 'set'
+      ? 'Create a 4-digit PIN to unlock the app'
+      : 'Re-enter the 4-digit PIN you just created';
+
+  const switchAccount = () => {
+    logout();
+    navigation.replace('Login');
+  };
+
+  if (!pinToken) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.blueHeader}>
+          <TouchableOpacity style={styles.switchBtn} onPress={switchAccount}>
+            <Text style={styles.switchText}>SWITCH ACCOUNT</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.noTokenBody}>
+          <AppIcon name="lock" size={38} color="#6f82ea" />
+          <Text style={styles.noTokenTitle}>Verify your mobile OTP first</Text>
+          <Text style={styles.noTokenSub}>
+            Your verification expired. Sign in again with your mobile number or Client ID.
+          </Text>
+          <TouchableOpacity
+            style={styles.noTokenBtn}
+            onPress={() => navigation.replace('Login')}>
+            <Text style={styles.noTokenBtnText}>BACK TO LOGIN</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
-    <SafeAreaView style={globalStyles.container}>
+    <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
 
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.switchAccount} onPress={() => navigation.navigate('SwitchAccount')}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <AppIcon name="user" size={14} color={colors.text} style={{ marginRight: 6 }} />
-            <Text style={styles.switchAccountText}>SWITCH ACCOUNT</Text>
-          </View>
+      <View style={styles.blueHeader}>
+        <TouchableOpacity style={styles.switchBtn} onPress={switchAccount}>
+          <Text style={styles.switchText}>SWITCH ACCOUNT</Text>
         </TouchableOpacity>
-      </View>
 
-      <View style={styles.profile}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{initials}</Text>
         </View>
-        <Text style={styles.name}>{displayName}</Text>
-        <Text style={styles.number}>
-          {signedIn ? user?.phone || user?.client_id || '—' : '—'}
-        </Text>
-        <Text style={styles.subtitle}>
-          {signedIn ? 'You are signed in to this account' : 'PIN unlock is not available'}
+        <Text style={styles.name}>{name || 'Angel One user'}</Text>
+        <Text style={styles.phone}>
+          {phone ? `+91 ${phone}` : clientId ? `Client ID ${clientId}` : '—'}
         </Text>
       </View>
 
-      <View style={styles.content}>
-        {signedIn ? (
-          <>
-            <TouchableOpacity
-              style={styles.primaryBtn}
-              onPress={() => navigation.navigate('Main')}>
-              <Text style={styles.primaryBtnText}>CONTINUE TO APP</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => navigation.navigate('ForgotPin')}>
-              <Text style={styles.forgotPin}>Forgot Login PIN?</Text>
-            </TouchableOpacity>
-          </>
-        ) : (
-          <>
-            <Text style={styles.helperText}>
-              This build signs in with Client ID and password only. PIN and biometric unlock are not
-              implemented.
-            </Text>
-            <TouchableOpacity
-              style={styles.primaryBtn}
-              onPress={() => navigation.replace('ClientId')}>
-              <Text style={styles.primaryBtnText}>SIGN IN WITH CLIENT ID</Text>
-            </TouchableOpacity>
-          </>
-        )}
+      <View style={styles.sheet}>
+        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.subtitle}>{subtitle}</Text>
+
+        <View style={styles.dotsRow}>
+          {Array.from({ length: PIN_LENGTH }).map((_, i) => (
+            <View
+              key={i}
+              style={[styles.dot, i < pin.length ? styles.dotFilled : null]}
+            />
+          ))}
+        </View>
+
+        <View style={styles.messageWrap}>
+          {busy ? (
+            <ActivityIndicator size="small" color="#6f82ea" />
+          ) : !!error ? (
+            <Text style={styles.errorText}>{error}</Text>
+          ) : null}
+        </View>
+
+        <TouchableOpacity
+          style={styles.forgotBtn}
+          onPress={() => navigation.navigate('ForgotPin')}>
+          <Text style={styles.forgotText}>Forgot Login PIN?</Text>
+        </TouchableOpacity>
+
+        <View style={styles.keypad}>
+          {KEYS.map((row, r) => (
+            <View key={r} style={styles.keyRow}>
+              {row.map((key, c) => {
+                if (key === '') {
+                  return <View key={c} style={styles.key} />;
+                }
+                if (key === 'del') {
+                  return (
+                    <TouchableOpacity
+                      key={c}
+                      style={styles.key}
+                      onPress={() => onKey('del')}
+                      activeOpacity={0.55}
+                      disabled={busy}>
+                      <AppIcon name="delete" size={24} color="#cfd5e3" />
+                    </TouchableOpacity>
+                  );
+                }
+                return (
+                  <TouchableOpacity
+                    key={c}
+                    style={styles.key}
+                    onPress={() => onKey(key)}
+                    activeOpacity={0.55}
+                    disabled={busy}>
+                    <Text style={styles.keyText}>{key}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ))}
+        </View>
       </View>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  header: {
-    alignItems: 'flex-end',
-    marginBottom: 20,
-    padding: 20,
+  container: {
+    flex: 1,
+    backgroundColor: '#3B5AF1',
   },
-  switchAccount: {
-    alignSelf: 'flex-end',
-  },
-  switchAccountText: {
-    color: colors.text,
-    fontWeight: 'bold',
-    fontSize: 11,
-  },
-  profile: {
+  blueHeader: {
     alignItems: 'center',
-    marginBottom: 24,
+    paddingTop: 8,
+    paddingBottom: 44,
+  },
+  switchBtn: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  switchText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
   },
   avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#3b2c35',
-    justifyContent: 'center',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#ffffff',
     alignItems: 'center',
-    marginBottom: 15,
+    justifyContent: 'center',
+    marginBottom: 12,
   },
   avatarText: {
-    color: '#e84c4c',
-    fontSize: 20,
-    fontWeight: 'bold',
+    color: '#3B5AF1',
+    fontSize: 24,
+    fontWeight: '800',
   },
   name: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: 'bold',
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: '700',
   },
-  number: {
-    color: colors.secondaryText,
-    fontSize: 14,
-    marginBottom: 14,
+  phone: {
+    color: 'rgba(255,255,255,0.82)',
+    fontSize: 13,
+    marginTop: 4,
+  },
+  sheet: {
+    flex: 1,
+    backgroundColor: '#181b24',
+    marginTop: -24,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 24,
+    paddingTop: 26,
+  },
+  title: {
+    color: colors.text,
+    fontSize: 19,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   subtitle: {
-    color: colors.text,
-    fontSize: 13,
+    color: colors.secondaryText,
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 6,
   },
-  content: {
-    flex: 1,
-    paddingHorizontal: 24,
+  dotsRow: {
+    flexDirection: 'row',
     justifyContent: 'center',
+    marginTop: 26,
   },
-  helperText: {
+  dot: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: '#4d5771',
+    backgroundColor: 'transparent',
+    marginHorizontal: 12,
+  },
+  dotFilled: {
+    backgroundColor: '#4D6BFF',
+    borderColor: '#4D6BFF',
+  },
+  messageWrap: {
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  errorText: {
+    color: '#ff6b6b',
+    fontSize: 12,
+    textAlign: 'center',
+  },
+  forgotBtn: {
+    alignSelf: 'center',
+    paddingVertical: 6,
+  },
+  forgotText: {
+    color: '#6f82ea',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  keypad: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    paddingBottom: 12,
+  },
+  keyRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  key: {
+    width: '30%',
+    height: 58,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+  },
+  keyText: {
+    color: '#ffffff',
+    fontSize: 24,
+    fontWeight: '500',
+  },
+  noTokenBody: {
+    flex: 1,
+    backgroundColor: '#181b24',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    marginTop: -24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 30,
+  },
+  noTokenTitle: {
+    color: colors.text,
+    fontSize: 18,
+    fontWeight: '700',
+    marginTop: 16,
+    textAlign: 'center',
+  },
+  noTokenSub: {
     color: colors.secondaryText,
     fontSize: 12,
     lineHeight: 18,
     textAlign: 'center',
-    marginBottom: 20,
+    marginTop: 8,
+    marginBottom: 24,
   },
-  primaryBtn: {
-    backgroundColor: colors.accent,
-    paddingVertical: 15,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginBottom: 18,
+  noTokenBtn: {
+    backgroundColor: '#4D6BFF',
+    paddingHorizontal: 28,
+    paddingVertical: 14,
+    borderRadius: 8,
   },
-  primaryBtnText: {
-    color: '#fff',
-    fontWeight: 'bold',
+  noTokenBtnText: {
+    color: '#ffffff',
     fontSize: 13,
-  },
-  forgotPin: {
-    color: colors.accent,
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
+    fontWeight: '700',
+    letterSpacing: 0.4,
   },
 });
 

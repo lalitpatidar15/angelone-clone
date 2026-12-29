@@ -6,6 +6,7 @@ interface SessionValue {
   token: string | null;
   user: AccountUser | null;
   login: (clientId: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  applySession: (token: string, user: AccountUser) => void;
   logout: () => void;
   setUser: (user: AccountUser | null) => void;
 }
@@ -14,6 +15,7 @@ const SessionContext = createContext<SessionValue>({
   token: null,
   user: null,
   login: async () => ({ ok: false, error: 'Session not ready' }),
+  applySession: () => {},
   logout: () => {},
   setUser: () => {},
 });
@@ -30,14 +32,19 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     return { ok: true };
   }, []);
 
+  const applySession = useCallback((nextToken: string, nextUser: AccountUser) => {
+    setToken(nextToken);
+    setUser(nextUser);
+  }, []);
+
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
   }, []);
 
   const value = useMemo<SessionValue>(
-    () => ({ token, user, login, logout, setUser }),
-    [token, user, login, logout],
+    () => ({ token, user, login, applySession, logout, setUser }),
+    [token, user, login, applySession, logout],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

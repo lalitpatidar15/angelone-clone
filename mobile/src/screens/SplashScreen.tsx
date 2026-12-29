@@ -5,11 +5,10 @@ import {
   StatusBar,
   Animated,
   ActivityIndicator,
-  Text,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import AppIcon from '../components/Icon';
-import { colors } from '../theme/colors';
+import Text from '../components/AppText';
+import { AngelOneBadge } from '../components/Brand';
 
 const SPLASH_DURATION_MS = 1800;
 
@@ -43,16 +42,14 @@ const SplashScreen = ({ navigation }: any) => {
       <StatusBar barStyle="light-content" />
       <View style={styles.center}>
         <Animated.View style={[styles.logoWrap, { opacity, transform: [{ scale }] }]}>
-          <View style={styles.logoBox}>
-            <AppIcon name="candles" size={42} color="#ffffff" strokeWidth={2.2} />
-          </View>
-          <Text style={styles.brand}>Angel One</Text>
+          <AngelOneBadge size={92} markColor="#3B5AF1" showRings />
+          <Text style={styles.brand}>AngelOne</Text>
           <Text style={styles.tagline}>Invest • Trade • Grow</Text>
         </Animated.View>
       </View>
 
       <View style={styles.footer}>
-        <ActivityIndicator size="small" color="#5e72e4" />
+        <ActivityIndicator size="small" color="#ffffff" />
         <Text style={styles.footerText}>Trusted by 3.5 Crore+ Indians</Text>
       </View>
     </SafeAreaView>
@@ -62,7 +59,7 @@ const SplashScreen = ({ navigation }: any) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#12151c',
+    backgroundColor: '#3B5AF1',
   },
   center: {
     flex: 1,
@@ -72,30 +69,17 @@ const styles = StyleSheet.create({
   logoWrap: {
     alignItems: 'center',
   },
-  logoBox: {
-    width: 84,
-    height: 84,
-    borderRadius: 26,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#3b5af1',
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
   brand: {
     color: '#ffffff',
-    fontSize: 27,
+    fontSize: 29,
     fontWeight: '800',
-    marginTop: 20,
-    letterSpacing: 0.3,
+    marginTop: 22,
+    letterSpacing: 0.2,
   },
   tagline: {
-    color: '#8a93a6',
-    fontSize: 12,
-    marginTop: 6,
+    color: 'rgba(255,255,255,0.86)',
+    fontSize: 11,
+    marginTop: 8,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
@@ -104,7 +88,7 @@ const styles = StyleSheet.create({
     paddingBottom: 34,
   },
   footerText: {
-    color: '#6f788b',
+    color: 'rgba(255,255,255,0.88)',
     fontSize: 11,
     marginTop: 12,
   },

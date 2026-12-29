@@ -97,8 +97,8 @@ function adminOnly(req, res, next) {
 /* ------------------------------ mongo helpers ----------------------------- */
 
 const NO_ID = { projection: { _id: 0 } };
-// Users returned to clients never include the password hash or Mongo's _id.
-const USER_SAFE = { projection: { _id: 0, password_hash: 0 } };
+// Users returned to clients never include the password / PIN hashes or Mongo's _id.
+const USER_SAFE = { projection: { _id: 0, password_hash: 0, pin_hash: 0 } };
 
 function escapeRegex(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -613,6 +613,181 @@ app.get('/api/me', auth, async (req, res) => {
   const user = await getUser(req.db, req.user.id);
   if (!user) return res.status(404).json({ error: 'User not found' });
   res.json({ user });
+});
+
+/* -------------------- Mobile / OTP / Login PIN auth flow ------------------- */
+
+function normalizeMobile(input) {
+  let digits = String(input || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  return digits;
+}
+
+function pinAuth(req, res, next) {
+  const token = req.body?.pin_token;
+  if (!token) return res.status(401).json({ error: 'Verify your mobile OTP first' });
+  try {
+    const payload = jwt.verify(token, JWT_SECRET);
+    if (payload.purpose !== 'pin') return res.status(401).json({ error: 'Invalid verification token' });
+    req.pinUser = payload;
+    next();
+  } catch {
+    return res.status(401).json({ error: 'Verification expired. Please verify OTP again.' });
+  }
+}
+
+// Step 1: request an OTP for a mobile number (or a Client ID - the OTP goes to
+// the registered mobile number of that client).
+app.post('/api/auth/otp/send', async (req, res) => {
+  try {
+    const { mobile, client_id } = req.body || {};
+    let user = null;
+    if (client_id) {
+      user = await req.db
+        .collection('users')
+        .findOne({ client_id: String(client_id).trim().toUpperCase(), role: 'user' });
+      if (!user) return res.status(404).json({ error: 'No account found for this Client ID' });
+    } else {
+      const m = normalizeMobile(mobile);
+      if (!/^\d{10}$/.test(m)) {
+        return res.status(400).json({ error: 'Enter a valid 10-digit mobile number' });
+      }
+      user = await req.db
+        .collection('users')
+        .findOne({ role: 'user', phone: { $in: [m, `+91${m}`, `91${m}`, `91 ${m}`] } });
+      if (!user) {
+        const users = await req.db.collection('users').find({ role: 'user' }).toArray();
+        user = users.find((u) => normalizeMobile(u.phone) === m) || null;
+      }
+      if (!user) return res.status(404).json({ error: 'No account found for this mobile number' });
+    }
+    if (user.status !== 'active') return res.status(403).json({ error: 'Account is blocked' });
+
+    const mobileNorm = normalizeMobile(user.phone);
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    const now = new Date();
+    await req.db.collection('otp_codes').updateOne(
+      { user_id: user.id },
+      {
+        $set: {
+          user_id: user.id,
+          mobile: mobileNorm,
+          otp_hash: bcrypt.hashSync(otp, 8),
+          expires_at: new Date(now.getTime() + 5 * 60 * 1000).toISOString(),
+          attempts: 0,
+          created_at: now.toISOString(),
+        },
+      },
+      { upsert: true },
+    );
+
+    // No SMS gateway is configured for this demo server, so the OTP is returned
+    // in the response for the app to display as "Demo OTP". Replace with an SMS
+    // provider to deliver it by SMS.
+    res.json({
+      ok: true,
+      mobile: mobileNorm,
+      email: user.email || null,
+      dev_otp: otp,
+      expires_in: 300,
+      pin_set: !!user.pin_hash,
+      name: user.name,
+      client_id: user.client_id,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not send OTP' });
+  }
+});
+
+// Step 2: verify the OTP and receive a short-lived PIN token.
+app.post('/api/auth/otp/verify', async (req, res) => {
+  try {
+    const { mobile, otp } = req.body || {};
+    const m = normalizeMobile(mobile);
+    const cleanOtp = String(otp || '').replace(/\D/g, '');
+    if (!/^\d{10}$/.test(m)) return res.status(400).json({ error: 'Mobile number is required' });
+    if (!/^\d{6}$/.test(cleanOtp)) return res.status(400).json({ error: 'Enter the 6-digit OTP' });
+
+    const users = await req.db.collection('users').find({ role: 'user' }).toArray();
+    const user = users.find((u) => normalizeMobile(u.phone) === m);
+    if (!user) return res.status(404).json({ error: 'Account not found' });
+    if (user.status !== 'active') return res.status(403).json({ error: 'Account is blocked' });
+
+    const otps = req.db.collection('otp_codes');
+    const rec = await otps.findOne({ user_id: user.id });
+    if (!rec) return res.status(400).json({ error: 'Request an OTP first' });
+    if (new Date(rec.expires_at).getTime() < Date.now()) {
+      await otps.deleteOne({ user_id: user.id });
+      return res.status(400).json({ error: 'OTP expired. Please resend.' });
+    }
+    if ((rec.attempts || 0) >= 5) {
+      await otps.deleteOne({ user_id: user.id });
+      return res.status(429).json({ error: 'Too many incorrect attempts. Request a new OTP.' });
+    }
+    if (!bcrypt.compareSync(cleanOtp, rec.otp_hash || '')) {
+      await otps.updateOne({ user_id: user.id }, { $inc: { attempts: 1 } });
+      return res.status(401).json({ error: 'Invalid OTP' });
+    }
+    await otps.deleteOne({ user_id: user.id });
+
+    const pinToken = jwt.sign(
+      { id: user.id, client_id: user.client_id, purpose: 'pin' },
+      JWT_SECRET,
+      { expiresIn: '10m' },
+    );
+    res.json({
+      ok: true,
+      pin_token: pinToken,
+      pin_set: !!user.pin_hash,
+      mobile: m,
+      user: {
+        id: user.id,
+        name: user.name,
+        phone: user.phone || m,
+        client_id: user.client_id,
+        email: user.email || null,
+      },
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not verify OTP' });
+  }
+});
+
+// Step 3a: unlock with the existing 4-digit login PIN.
+app.post('/api/auth/pin/verify', pinAuth, async (req, res) => {
+  try {
+    const pin = String(req.body?.pin || '').replace(/\D/g, '');
+    if (!/^\d{4}$/.test(pin)) return res.status(400).json({ error: 'PIN must be 4 digits' });
+    const user = await req.db.collection('users').findOne({ id: req.pinUser.id });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!user.pin_hash) return res.status(400).json({ error: 'No login PIN set yet. Set a PIN first.' });
+    if (!bcrypt.compareSync(pin, user.pin_hash)) return res.status(401).json({ error: 'Incorrect PIN' });
+    const token = sign(user);
+    const safe = await getUser(req.db, user.id);
+    res.json({ token, user: safe });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not verify PIN' });
+  }
+});
+
+// Step 3b: first-time PIN setup after OTP verification.
+app.post('/api/auth/pin/set', pinAuth, async (req, res) => {
+  try {
+    const pin = String(req.body?.pin || '').replace(/\D/g, '');
+    if (!/^\d{4}$/.test(pin)) return res.status(400).json({ error: 'PIN must be 4 digits' });
+    const user = await req.db.collection('users').findOne({ id: req.pinUser.id });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    const pin_hash = bcrypt.hashSync(pin, 10);
+    await req.db
+      .collection('users')
+      .updateOne({ id: user.id }, { $set: { pin_hash, pin_set_at: new Date().toISOString() } });
+    const updated = { ...user, pin_hash };
+    const token = sign(updated);
+    const safe = await getUser(req.db, user.id);
+    res.json({ token, user: safe });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not set PIN' });
+  }
 });
 
 /* ------------------------------ Instruments ------------------------------- */

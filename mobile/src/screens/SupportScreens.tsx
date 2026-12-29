@@ -380,9 +380,10 @@ const ForgotPinScreen = ({ navigation }: any) => (
   <SAFE navigation={navigation} title="Forgot Login PIN?">
     <EmptyState
       icon="🔒"
-      title="PIN reset unavailable"
-      subtitle="Password and PIN reset are not supported by the server. Sign in with your Client ID and password, or contact support."
+      title="Reset your Login PIN with OTP"
+      subtitle="Verify your registered mobile number or Client ID with an OTP, then set a new 4-digit Login PIN."
     />
+    <PrimaryButton title="LOGIN WITH MOBILE OTP" onPress={() => navigation.navigate('Login')} />
   </SAFE>
 );
 
@@ -404,7 +405,7 @@ const ChangeMobileScreen = ({ navigation }: any) => {
 };
 
 const SwitchAccountScreen = ({ navigation }: any) => {
-  const { user, token } = useSession();
+  const { user, token, logout } = useSession();
   const name = token && user ? user.name : 'Not signed in';
   const initials =
     token && user
@@ -432,7 +433,7 @@ const SwitchAccountScreen = ({ navigation }: any) => {
       </DetailCard>
       <TouchableOpacity
         style={styles.accountRow}
-        onPress={() => navigation.navigate(token ? 'Pin' : 'Login')}
+        onPress={() => navigation.navigate(token ? 'Main' : 'Login')}
         activeOpacity={0.8}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '600' }}>
@@ -441,8 +442,14 @@ const SwitchAccountScreen = ({ navigation }: any) => {
           <AppIcon name="arrowRight" size={14} color={colors.accent} style={{ marginLeft: 6 }} />
         </View>
       </TouchableOpacity>
-      <OutlineButton title="+  ADD ANOTHER ACCOUNT" onPress={() => navigation.navigate('Login')} />
-      <Text style={ds.note}>Accounts are authenticated by the server with Client ID and password.</Text>
+      <OutlineButton
+        title="+  ADD ANOTHER ACCOUNT"
+        onPress={() => {
+          logout();
+          navigation.navigate('Login');
+        }}
+      />
+      <Text style={ds.note}>Accounts are authenticated by the server with OTP and a 4-digit Login PIN.</Text>
     </SAFE>
   );
 };

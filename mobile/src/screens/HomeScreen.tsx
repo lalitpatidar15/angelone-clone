@@ -30,6 +30,7 @@ import {
 import AppIcon from '../components/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Text from '../components/AppText';
+import { AngelOneWordmark } from '../components/Brand';
 
 const HOME_TABS = ['Stocks', 'F&O', 'Mutual Funds', 'Commodity'];
 
@@ -1023,6 +1024,17 @@ const HomeScreen = ({ navigation }: any) => {
 
       {/* Header */}
       <View style={styles.header}>
+        <View style={styles.brandRow}>
+          <AngelOneWordmark size={20} color="#ffffff" markColor="#4D6BFF" />
+          <View style={styles.brandRight}>
+            <TouchableOpacity
+              style={styles.bellBtn}
+              onPress={() => navigation.navigate('Notifications')}>
+              <AppIcon name="bell" size={17} color={colors.text} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
         <View style={styles.headerTop}>
           <TouchableOpacity
             style={styles.headerSide}
@@ -1084,6 +1096,23 @@ const HomeScreen = ({ navigation }: any) => {
 
 const styles = StyleSheet.create({
   header: { paddingHorizontal: 14, paddingTop: 8, backgroundColor: '#181b24', paddingBottom: 4 },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  brandRight: { flexDirection: 'row', alignItems: 'center' },
+  bellBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#1d212b',
+    borderWidth: 1,
+    borderColor: '#2c3342',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerTop: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   headerSide: { alignItems: 'center', width: 56 },
   productsIcon: { color: colors.text, fontSize: 19, lineHeight: 21 },
