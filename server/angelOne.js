@@ -477,6 +477,12 @@ function parseScripMaster(raw) {
 }
 
 async function ensureScripMaster() {
+  // Without Angel credentials nothing in this module can succeed. Fail fast so
+  // callers immediately fall back to Yahoo/Groww instead of attempting to
+  // download the ~40 MB scrip master (which times out serverless functions).
+  if (!isAngelConfigured()) {
+    throw new Error('Angel One SmartAPI is not configured on the server');
+  }
   if (scrip.loaded) return;
   if (scrip.loading) return scrip.loading;
   if (scrip.error && Date.now() - scrip.failedAt < SCRIP_RETRY_MS) throw new Error(scrip.error);
@@ -1042,7 +1048,7 @@ export function warmAngel() {
   const cfg = getAngelConfig();
   if (!isAngelConfigured(cfg)) {
     console.log(
-      '[angel-one] not configured - live market data disabled; mobile shows demo data. Add ANGEL_API_KEY / ANGEL_CLIENT_CODE / ANGEL_PASSWORD / ANGEL_TOTP_SECRET to server/.env to enable.',
+      '[angel-one] not configured - using public Yahoo/Groww fallback feeds. Add ANGEL_API_KEY / ANGEL_CLIENT_CODE / ANGEL_PASSWORD / ANGEL_TOTP_SECRET to server/.env to use SmartAPI.',
     );
     return;
   }

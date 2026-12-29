@@ -277,30 +277,37 @@ const ChartScreen = ({ navigation, route }: any) => {
   const { width: winW } = useWindowDimensions();
 
   // Fetch live / historical candles from the server (Angel One SmartAPI or
-  // Yahoo Finance fallback). Only real server candles are plotted.
+  // Yahoo Finance fallback). Only real server candles are plotted. Retries once
+  // so a cold serverless start does not leave the chart empty.
   useEffect(() => {
     let cancelled = false;
     setLoadingCandles(true);
     setLiveData(null);
     setChartError(null);
-    fetchLiveCandles(symbol, range)
-      .then(res => {
+    const run = async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
         if (cancelled) return;
-        if (res && res.candles.length) {
-          const candles = toLiveSeries(res.candles, CHART_COUNT);
-          if (candles.length) {
-            setLiveData({ symbol, range, candles, interval: res.interval || '', source: res.source || '' });
-            return;
+        try {
+          const res = await fetchLiveCandles(symbol, range);
+          if (cancelled) return;
+          if (res && res.candles.length) {
+            const candles = toLiveSeries(res.candles, CHART_COUNT);
+            if (candles.length) {
+              setLiveData({ symbol, range, candles, interval: res.interval || '', source: res.source || '' });
+              setChartError(null);
+              return;
+            }
           }
+        } catch {
+          // retry below
         }
-        setChartError('Chart data unavailable from server');
-      })
-      .catch(() => {
-        if (!cancelled) setChartError('Chart data unavailable from server');
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingCandles(false);
-      });
+        if (attempt === 0) await new Promise<void>(resolve => setTimeout(() => resolve(), 1200));
+      }
+      if (!cancelled) setChartError('Chart data unavailable from server');
+    };
+    run().finally(() => {
+      if (!cancelled) setLoadingCandles(false);
+    });
     return () => {
       cancelled = true;
     };
@@ -491,7 +498,7 @@ const ChartScreen = ({ navigation, route }: any) => {
           </View>
 
           <View style={{ width: chartW, height: CHART_H }}>
-            <Svg width={chartW} height={CHART_H}>
+            <Svg width={chartW} height={CHART_H} viewBox={`0 0 ${chartW} ${CHART_H}`}>
               {[0, 1, 2, 3, 4].map(i => (
                 <SvgLine
                   key={`g${i}`}

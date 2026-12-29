@@ -29,7 +29,7 @@ export const API_BASE_URL: string =
   'http://localhost:4000/api';
 
 /** Timeout for live market-data requests (ms). */
-export const MARKET_REQUEST_TIMEOUT_MS = 7000;
+export const MARKET_REQUEST_TIMEOUT_MS = 20000;
 
 /** How often the app polls live quotes (ms). */
 export const MARKET_POLL_INTERVAL_MS = 15000;

@@ -306,10 +306,14 @@ export async function fetchLiveCandles(
   symbol: string,
   range: string,
 ): Promise<LiveCandlesResult | null> {
-  const res = await getJson<LiveCandlesResult>('/market/live/candles', {
-    symbol: canonicalSymbol(symbol),
-    range,
-  });
+  const res = await getJson<LiveCandlesResult>(
+    '/market/live/candles',
+    {
+      symbol: canonicalSymbol(symbol),
+      range,
+    },
+    25000,
+  );
   if (!res.ok || !Array.isArray((res.data as any).candles)) return null;
   const candles = ((res.data as any).candles as LiveCandle[]).filter(
     (c) => c && Number(c.c) > 0 && Number(c.o) > 0,
@@ -323,10 +327,14 @@ export async function fetchLiveOptionChain(
   symbol: string,
   expiry?: string,
 ): Promise<LiveOptionChain | null> {
-  const res = await getJson<LiveOptionChain>('/market/live/option-chain', {
-    symbol: canonicalSymbol(symbol),
-    expiry,
-  });
+  const res = await getJson<LiveOptionChain>(
+    '/market/live/option-chain',
+    {
+      symbol: canonicalSymbol(symbol),
+      expiry,
+    },
+    25000,
+  );
   if (!res.ok) return null;
   const data = res.data as any;
   if (!data || !Array.isArray(data.rows) || !data.rows.length) return null;
@@ -338,10 +346,14 @@ export async function searchLiveScrips(
   query: string,
   exchange = 'NSE',
 ): Promise<LiveSearchResult[] | null> {
-  const res = await getJson<{ results?: LiveSearchResult[] }>('/market/live/search', {
-    q: query,
-    exchange,
-  });
+  const res = await getJson<{ results?: LiveSearchResult[] }>(
+    '/market/live/search',
+    {
+      q: query,
+      exchange,
+    },
+    15000,
+  );
   if (!res.ok) return null;
   return res.data.results || [];
 }
