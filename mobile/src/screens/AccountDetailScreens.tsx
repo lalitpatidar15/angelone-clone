@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   ScrollView,
   Switch,
@@ -12,6 +10,11 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
+import { fetchLedger, fetchPortfolioSummary, formatRupees, LedgerRow } from '../api/account';
+import { useAccountData, useSession } from '../store/SessionContext';
 
 /* -------------------------------------------------------------------------- */
 /*                              SHARED HEADER                                 */
@@ -20,7 +23,7 @@ import { globalStyles } from '../theme/styles';
 const DetailHeader = ({ navigation, title }: any) => (
   <View style={styles.header}>
     <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-      <Text style={styles.backArrow}>←</Text>
+      <AppIcon name="←" style={styles.backArrow} />
     </TouchableOpacity>
     <Text style={styles.headerTitle}>{title}</Text>
   </View>
@@ -29,7 +32,10 @@ const DetailHeader = ({ navigation, title }: any) => (
 const InfoRow = ({ label, value, onPress }: any) => (
   <TouchableOpacity style={styles.infoRow} onPress={onPress}>
     <Text style={styles.infoLabel}>{label}</Text>
-    <Text style={styles.infoValue}>{value} ›</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <Text style={styles.infoValue}>{value}</Text>
+      <AppIcon name="chevronRight" size={14} color={colors.secondaryText} style={{ marginLeft: 3 }} />
+    </View>
   </TouchableOpacity>
 );
 
@@ -42,15 +48,20 @@ const TrackRequestsScreen = ({ navigation }: any) => (
     <StatusBar barStyle="light-content" />
     <DetailHeader navigation={navigation} title="Track Requests" />
     <View style={styles.emptyBox}>
-      <Text style={styles.emptyIcon}>📋</Text>
+      <AppIcon name="📋" style={styles.emptyIcon} />
       <Text style={styles.emptyTitle}>No requests found</Text>
       <Text style={styles.emptySubtitle}>
-        View your profile modification requests here. Any change you request to your account will
-        appear on this page with its latest status.
+        Profile modification requests are not stored by the server in this build, so there are no
+        requests to show here.
       </Text>
       <TouchableOpacity
         style={styles.outlineBtn}
-        onPress={() => Alert.alert('Track Requests', 'No pending profile modification requests.')}>
+        onPress={() =>
+          Alert.alert(
+            'Not available',
+            'Profile modification requests are not submitted from the app in this build.',
+          )
+        }>
         <Text style={styles.outlineBtnText}>VIEW PROFILE MODIFICATION REQUESTS</Text>
       </TouchableOpacity>
     </View>
@@ -61,89 +72,70 @@ const TrackRequestsScreen = ({ navigation }: any) => (
 /*                          ACCOUNT OPENING FORM                              */
 /* -------------------------------------------------------------------------- */
 
-const AccountOpeningFormScreen = ({ navigation }: any) => (
-  <SafeAreaView style={globalStyles.container}>
-    <StatusBar barStyle="light-content" />
-    <DetailHeader navigation={navigation} title="Account Opening Form" />
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.pageIntro}>Download your signed form</Text>
+const AccountOpeningFormScreen = ({ navigation }: any) => {
+  const { token, user } = useSession();
+  return (
+    <SafeAreaView style={globalStyles.container}>
+      <StatusBar barStyle="light-content" />
+      <DetailHeader navigation={navigation} title="Account Opening Form" />
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.pageIntro}>Signed account opening form</Text>
 
-      <View style={styles.docCard}>
-        <View style={styles.docIconWrap}>
-          <Text style={styles.docIcon}>📄</Text>
+        <View style={styles.docCard}>
+          <View style={styles.docIconWrap}>
+            <AppIcon name="📄" style={styles.docIcon} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.docTitle}>Account Opening Form</Text>
+            <Text style={styles.docMeta}>
+              {token && user ? `${user.name} • Client ID: ${user.client_id || '—'}` : 'Not signed in'}
+            </Text>
+            <Text style={styles.docMeta}>Not available for download in this build</Text>
+          </View>
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.docTitle}>Account Opening Form</Text>
-          <Text style={styles.docMeta}>ANKIT PATIDAR • Client ID: A483704</Text>
-          <Text style={styles.docMeta}>PDF • 2 pages • Signed digitally</Text>
+
+        <View style={styles.detailCard}>
+          <InfoRow label="Name" value={(token && user?.name) || '—'} />
+          <InfoRow label="Client ID" value={(token && user?.client_id) || '—'} />
+          <InfoRow label="Account status" value={(token && user?.status) || '—'} />
+          <InfoRow label="Segments" value="Not available" />
         </View>
-      </View>
 
-      <View style={styles.detailCard}>
-        <InfoRow label="Name" value="ANKIT PATIDAR" />
-        <InfoRow label="Client ID" value="A483704" />
-        <InfoRow label="Segments" value="Equity, F&O, Commodity" />
-        <InfoRow label="Demat Account" value="Active" />
-      </View>
-
-      <TouchableOpacity
-        style={styles.primaryBtn}
-        onPress={() => Alert.alert('Download', 'Your signed Account Opening Form download has started.')}>
-        <Text style={styles.primaryBtnText}>⭳  DOWNLOAD FORM</Text>
-      </TouchableOpacity>
-      <Text style={styles.noteText}>
-        The form is password protected. Use your PAN in uppercase as the password to open it.
-      </Text>
-    </ScrollView>
-  </SafeAreaView>
-);
+        <TouchableOpacity
+          style={styles.primaryBtn}
+          onPress={() =>
+            Alert.alert('Not available', 'Account opening form download is not available from the app in this build.')
+          }>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+            <AppIcon name="download" size={16} color={colors.text} style={{ marginRight: 6 }} />
+            <Text style={styles.primaryBtnText}>DOWNLOAD FORM</Text>
+          </View>
+        </TouchableOpacity>
+        <Text style={styles.noteText}>
+          Account and segment details are managed centrally by the administrator.
+        </Text>
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                            BROKERAGE CHARGES                               */
 /* -------------------------------------------------------------------------- */
-
-const BROKERAGE_PLANS = [
-  { label: 'Equity Delivery', value: '₹0' },
-  { label: 'Equity Intraday', value: '₹20 or 0.05%' },
-  { label: 'F&O Futures', value: '₹20 per order' },
-  { label: 'F&O Options', value: '₹20 per order' },
-  { label: 'Currency Futures', value: '₹20 per order' },
-  { label: 'Commodity', value: '₹20 per order' },
-  { label: 'MTF Interest', value: '12.99% p.a.' },
-  { label: 'AMC', value: '₹0 for first year' },
-];
 
 const BrokerageChargesScreen = ({ navigation }: any) => (
   <SafeAreaView style={globalStyles.container}>
     <StatusBar barStyle="light-content" />
     <DetailHeader navigation={navigation} title="Brokerage Charges" />
     <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.planCard}>
-        <Text style={styles.planLabel}>Current Plan</Text>
-        <Text style={styles.planName}>iTrade Premier Plus</Text>
-        <TouchableOpacity
-          style={styles.upgradePill}
-          onPress={() => Alert.alert('Upgrade', 'Pro Plus upgrade will be available soon.')}>
-          <Text style={styles.upgradePillText}>Upgrade to Pro Plus</Text>
-        </TouchableOpacity>
+      <View style={styles.emptyBox}>
+        <AppIcon name="🧾" style={styles.emptyIcon} />
+        <Text style={styles.emptyTitle}>Brokerage plan unavailable</Text>
+        <Text style={styles.emptySubtitle}>
+          Your brokerage plan and charges are managed centrally by the administrator and are not
+          available from the server in this build.
+        </Text>
       </View>
-
-      <Text style={styles.sectionTitle}>Your brokerage plan</Text>
-      <View style={styles.detailCard}>
-        {BROKERAGE_PLANS.map((p, idx) => (
-          <View
-            key={p.label}
-            style={[styles.infoRow, idx === BROKERAGE_PLANS.length - 1 && { borderBottomWidth: 0 }]}>
-            <Text style={styles.infoLabel}>{p.label}</Text>
-            <Text style={styles.infoValue}>{p.value}</Text>
-          </View>
-        ))}
-      </View>
-
-      <Text style={styles.noteText}>
-        Brokerage is charged per executed order. Taxes and statutory charges are levied as per
-        exchange and SEBI guidelines.
-      </Text>
     </ScrollView>
   </SafeAreaView>
 );
@@ -208,8 +200,10 @@ const SettingsScreen = ({ navigation }: any) => {
           <InfoRow label="Change PIN" value="" onPress={() => navigation.navigate('Pin')} />
           <InfoRow
             label="Manage Devices"
-            value="1 device"
-            onPress={() => Alert.alert('Manage Devices', 'Android device • This phone\nLast active: Today, 10:42 AM')}
+            value="Not available"
+            onPress={() =>
+              Alert.alert('Manage Devices', 'Device management is not available from the server in this build.')
+            }
           />
         </View>
       </ScrollView>
@@ -229,13 +223,13 @@ const AboutUsScreen = ({ navigation }: any) => (
       <View style={styles.aboutHero}>
         <Text style={styles.aboutLogo}>Angel One</Text>
         <Text style={styles.aboutTagline}>for savings</Text>
-        <Text style={styles.aboutVersion}>App Version 126.11.1 (1504)</Text>
+        <Text style={styles.aboutVersion}>Angel One Clone • Mobile App</Text>
       </View>
 
       <Text style={styles.aboutBody}>
-        Angel One is a leading fintech company offering broking, mutual funds, IPOs, ETFs, F&O and
-        commodity trading. Trusted by 3.5 Crore+ Indians, we make investing simple, transparent and
-        paperless.
+        Angel One Clone offers market data, mutual funds, IPOs, ETFs, F&O and commodity information
+        in a single app. Market prices come from live public feeds; account data comes from the
+        server.
       </Text>
 
       <View style={styles.detailCard}>
@@ -270,32 +264,105 @@ const AboutUsScreen = ({ navigation }: any) => (
 /*                            FUND TRANSACTIONS                               */
 /* -------------------------------------------------------------------------- */
 
-const FundTransactionsScreen = ({ navigation }: any) => (
-  <SafeAreaView style={globalStyles.container}>
-    <StatusBar barStyle="light-content" />
-    <DetailHeader navigation={navigation} title="Fund Transactions" />
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.pageIntro}>History of funds added and withdrawn</Text>
-      <View style={styles.fundSummaryRow}>
-        <View style={styles.fundSummaryCard}>
-          <Text style={styles.fundSummaryLabel}>Funds Added</Text>
-          <Text style={styles.fundSummaryValue}>₹0.00</Text>
+const FundTransactionsScreen = ({ navigation }: any) => {
+  const { token } = useSession();
+  const { data: ledger, loading, error } = useAccountData(fetchLedger, []);
+
+  if (!token) {
+    return (
+      <SafeAreaView style={globalStyles.container}>
+        <StatusBar barStyle="light-content" />
+        <DetailHeader navigation={navigation} title="Fund Transactions" />
+        <View style={styles.emptyBox}>
+          <AppIcon name="💸" style={styles.emptyIcon} />
+          <Text style={styles.emptyTitle}>Sign in to view fund transactions</Text>
+          <Text style={styles.emptySubtitle}>
+            Fund ledger entries are saved against your account on the server.
+          </Text>
+          <TouchableOpacity style={styles.outlineBtn} onPress={() => navigation.navigate('Login')}>
+            <Text style={styles.outlineBtnText}>SIGN IN</Text>
+          </TouchableOpacity>
         </View>
-        <View style={styles.fundSummaryCard}>
-          <Text style={styles.fundSummaryLabel}>Funds Withdrawn</Text>
-          <Text style={styles.fundSummaryValue}>₹0.00</Text>
+      </SafeAreaView>
+    );
+  }
+
+  const rows: LedgerRow[] = ledger || [];
+  const added = rows
+    .filter(r => /CREDIT/i.test(r.type))
+    .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+  const withdrawn = rows
+    .filter(r => /DEBIT|WITHDRAW/i.test(r.type))
+    .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+
+  return (
+    <SafeAreaView style={globalStyles.container}>
+      <StatusBar barStyle="light-content" />
+      <DetailHeader navigation={navigation} title="Fund Transactions" />
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.pageIntro}>History of funds added and withdrawn</Text>
+        <View style={styles.fundSummaryRow}>
+          <View style={styles.fundSummaryCard}>
+            <Text style={styles.fundSummaryLabel}>Funds Added</Text>
+            <Text style={styles.fundSummaryValue}>
+              {loading ? 'Loading…' : error ? 'Unavailable' : formatRupees(added)}
+            </Text>
+          </View>
+          <View style={styles.fundSummaryCard}>
+            <Text style={styles.fundSummaryLabel}>Funds Withdrawn</Text>
+            <Text style={styles.fundSummaryValue}>
+              {loading ? 'Loading…' : error ? 'Unavailable' : formatRupees(withdrawn)}
+            </Text>
+          </View>
         </View>
-      </View>
-      <View style={styles.emptyBox}>
-        <Text style={styles.emptyIcon}>💸</Text>
-        <Text style={styles.emptyTitle}>No fund transactions yet</Text>
-        <Text style={styles.emptySubtitle}>
-          Your fund add and withdrawal history will appear here.
-        </Text>
-      </View>
-    </ScrollView>
-  </SafeAreaView>
-);
+
+        {loading && (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptySubtitle}>Loading your fund ledger from the server…</Text>
+          </View>
+        )}
+        {error && !loading && (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptySubtitle}>Fund transactions could not be loaded from the server right now.</Text>
+          </View>
+        )}
+        {!loading && !error && rows.length === 0 && (
+          <View style={styles.emptyBox}>
+            <AppIcon name="💸" style={styles.emptyIcon} />
+            <Text style={styles.emptyTitle}>No fund transactions yet</Text>
+            <Text style={styles.emptySubtitle}>
+              Your fund add and withdrawal history will appear here.
+            </Text>
+          </View>
+        )}
+        {!loading && !error && rows.length > 0 && (
+          <View style={styles.detailCard}>
+            {rows.map((r, idx) => {
+              const credit = /CREDIT/i.test(r.type);
+              return (
+                <View
+                  key={r.id}
+                  style={[styles.infoRow, idx === rows.length - 1 && { borderBottomWidth: 0 }]}>
+                  <View style={{ flex: 1, paddingRight: 10 }}>
+                    <Text style={styles.infoLabel}>{r.note || r.type}</Text>
+                    <Text style={styles.reportSubtitle}>
+                      {String(r.created_at || '').slice(0, 10)} • {r.type}
+                      {r.balance_after != null ? ` • Balance ${formatRupees(r.balance_after)}` : ''}
+                    </Text>
+                  </View>
+                  <Text style={[styles.infoValue, { color: credit ? colors.success : colors.error }]}>
+                    {credit ? '+' : '-'}
+                    {formatRupees(Math.abs(Number(r.amount) || 0))}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                             DOWNLOAD REPORTS                               */
@@ -321,15 +388,20 @@ const DownloadReportsScreen = ({ navigation }: any) => (
           <TouchableOpacity
             key={r.title}
             style={[styles.infoRow, idx === REPORTS.length - 1 && { borderBottomWidth: 0 }]}
-            onPress={() => Alert.alert('Download', `${r.title} will be sent to your registered email.`)}>
+            onPress={() =>
+              Alert.alert(
+                'Not available',
+                `${r.title} downloads are not available from the app in this build.`,
+              )
+            }>
             <View style={styles.reportLeft}>
-              <Text style={styles.reportIcon}>{r.icon}</Text>
+              <AppIcon name={r.icon} style={styles.reportIcon} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.infoLabel}>{r.title}</Text>
                 <Text style={styles.reportSubtitle}>{r.subtitle}</Text>
               </View>
             </View>
-            <Text style={styles.downloadIcon}>⭳</Text>
+            <AppIcon name="⭳" style={styles.downloadIcon} />
           </TouchableOpacity>
         ))}
       </View>
@@ -342,7 +414,34 @@ const DownloadReportsScreen = ({ navigation }: any) => (
 /* -------------------------------------------------------------------------- */
 
 const ProfitLossScreen = ({ navigation }: any) => {
-  const [segment, setSegment] = useState('Equity');
+  const { token } = useSession();
+  const { data: summary, loading, error } = useAccountData(fetchPortfolioSummary, []);
+
+  if (!token) {
+    return (
+      <SafeAreaView style={globalStyles.container}>
+        <StatusBar barStyle="light-content" />
+        <DetailHeader navigation={navigation} title="Profit and Loss" />
+        <View style={styles.emptyBox}>
+          <AppIcon name="📊" style={styles.emptyIcon} />
+          <Text style={styles.emptyTitle}>Sign in to view your P&L</Text>
+          <Text style={styles.emptySubtitle}>
+            Profit and loss is calculated from trades and positions saved on the server.
+          </Text>
+          <TouchableOpacity style={styles.outlineBtn} onPress={() => navigation.navigate('Login')}>
+            <Text style={styles.outlineBtnText}>SIGN IN</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const positions = summary?.positions || [];
+  const holdings = summary?.holdings || [];
+  const realised = positions.reduce((sum, p) => sum + (Number(p.realized_pnl) || 0), 0);
+  const unrealised =
+    Number(summary?.totals?.holdingsPnl || 0) + Number(summary?.totals?.positionsPnl || 0);
+
   return (
     <SafeAreaView style={globalStyles.container}>
       <StatusBar barStyle="light-content" />
@@ -351,32 +450,32 @@ const ProfitLossScreen = ({ navigation }: any) => {
         <View style={styles.plGrid}>
           <View style={styles.plCard}>
             <Text style={styles.plLabel}>Realised P&L</Text>
-            <Text style={styles.plValue}>₹0.00</Text>
+            <Text style={[styles.plValue, { color: realised >= 0 ? colors.success : colors.error }]}>
+              {loading ? 'Loading…' : error ? 'Unavailable' : formatRupees(realised)}
+            </Text>
           </View>
           <View style={styles.plCard}>
             <Text style={styles.plLabel}>Unrealised P&L</Text>
-            <Text style={styles.plValue}>₹0.00</Text>
+            <Text style={[styles.plValue, { color: unrealised >= 0 ? colors.success : colors.error }]}>
+              {loading ? 'Loading…' : error ? 'Unavailable' : formatRupees(unrealised)}
+            </Text>
           </View>
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-          {['Equity', 'F&O', 'Commodity', 'Currency'].map(s => (
-            <TouchableOpacity
-              key={s}
-              style={[styles.chip, segment === s && styles.chipActive]}
-              onPress={() => setSegment(s)}>
-              <Text style={[styles.chipText, segment === s && styles.chipTextActive]}>{s}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        <View style={styles.emptyBox}>
-          <Text style={styles.emptyIcon}>📊</Text>
-          <Text style={styles.emptyTitle}>No trades to show</Text>
-          <Text style={styles.emptySubtitle}>
-            Your {segment} profit and loss will appear here once you start trading.
-          </Text>
-        </View>
+        {error && !loading && (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptySubtitle}>Profit and loss could not be loaded from the server right now.</Text>
+          </View>
+        )}
+        {!loading && !error && positions.length === 0 && holdings.length === 0 && (
+          <View style={styles.emptyBox}>
+            <AppIcon name="📊" style={styles.emptyIcon} />
+            <Text style={styles.emptyTitle}>No trades to show</Text>
+            <Text style={styles.emptySubtitle}>
+              Your realised and unrealised profit and loss will appear here once you hold positions or stocks.
+            </Text>
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -390,12 +489,12 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   backBtn: { paddingRight: 14 },
-  backArrow: { color: colors.text, fontSize: 24 },
-  headerTitle: { color: colors.text, fontSize: 20, fontWeight: 'bold' },
+  backArrow: { color: colors.text, fontSize: 20 },
+  headerTitle: { color: colors.text, fontSize: 17, fontWeight: 'bold' },
   content: { paddingHorizontal: 16, paddingBottom: 32 },
 
-  pageIntro: { color: colors.secondaryText, fontSize: 13, marginBottom: 16 },
-  sectionTitle: { color: colors.text, fontSize: 15, fontWeight: 'bold', marginTop: 18, marginBottom: 10 },
+  pageIntro: { color: colors.secondaryText, fontSize: 11, marginBottom: 16 },
+  sectionTitle: { color: colors.text, fontSize: 13, fontWeight: 'bold', marginTop: 18, marginBottom: 10 },
 
   detailCard: {
     backgroundColor: '#1b1f28',
@@ -413,13 +512,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#252b37',
   },
-  infoLabel: { color: colors.text, fontSize: 14, flex: 1, paddingRight: 8 },
-  infoValue: { color: colors.secondaryText, fontSize: 13, fontWeight: '600' },
+  infoLabel: { color: colors.text, fontSize: 12, flex: 1, paddingRight: 8 },
+  infoValue: { color: colors.secondaryText, fontSize: 11, fontWeight: '600' },
 
   emptyBox: { alignItems: 'center', paddingTop: 60, paddingHorizontal: 12 },
-  emptyIcon: { fontSize: 44, marginBottom: 16 },
-  emptyTitle: { color: colors.text, fontSize: 18, fontWeight: 'bold', textAlign: 'center', marginBottom: 10 },
-  emptySubtitle: { color: colors.secondaryText, fontSize: 13, textAlign: 'center', lineHeight: 20 },
+  emptyIcon: { fontSize: 37, marginBottom: 16 },
+  emptyTitle: { color: colors.text, fontSize: 15, fontWeight: 'bold', textAlign: 'center', marginBottom: 10 },
+  emptySubtitle: { color: colors.secondaryText, fontSize: 11, textAlign: 'center', lineHeight: 18 },
   outlineBtn: {
     borderWidth: 1,
     borderColor: colors.accent,
@@ -428,7 +527,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     marginTop: 24,
   },
-  outlineBtnText: { color: colors.accent, fontSize: 12, fontWeight: 'bold' },
+  outlineBtnText: { color: colors.accent, fontSize: 10, fontWeight: 'bold' },
 
   docCard: {
     flexDirection: 'row',
@@ -449,9 +548,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
-  docIcon: { fontSize: 22 },
-  docTitle: { color: colors.text, fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
-  docMeta: { color: colors.secondaryText, fontSize: 12, marginTop: 2 },
+  docIcon: { fontSize: 19 },
+  docTitle: { color: colors.text, fontSize: 13, fontWeight: 'bold', marginBottom: 4 },
+  docMeta: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
   primaryBtn: {
     backgroundColor: colors.accent,
     borderRadius: 10,
@@ -459,8 +558,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 8,
   },
-  primaryBtnText: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
-  noteText: { color: colors.secondaryText, fontSize: 12, lineHeight: 18, marginTop: 16 },
+  primaryBtnText: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
+  noteText: { color: colors.secondaryText, fontSize: 10, lineHeight: 16, marginTop: 16 },
 
   planCard: {
     backgroundColor: '#243247',
@@ -468,8 +567,8 @@ const styles = StyleSheet.create({
     padding: 18,
     marginBottom: 8,
   },
-  planLabel: { color: colors.secondaryText, fontSize: 12, marginBottom: 6 },
-  planName: { color: colors.text, fontSize: 20, fontWeight: 'bold', marginBottom: 14 },
+  planLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 6 },
+  planName: { color: colors.text, fontSize: 17, fontWeight: 'bold', marginBottom: 14 },
   upgradePill: {
     alignSelf: 'flex-start',
     backgroundColor: '#f5c542',
@@ -477,13 +576,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 9,
   },
-  upgradePillText: { color: '#1b1f28', fontSize: 13, fontWeight: 'bold' },
+  upgradePillText: { color: '#1b1f28', fontSize: 11, fontWeight: 'bold' },
 
   aboutHero: { alignItems: 'center', paddingVertical: 26 },
-  aboutLogo: { color: colors.text, fontSize: 28, fontWeight: 'bold' },
-  aboutTagline: { color: colors.accent, fontSize: 18, fontStyle: 'italic', marginTop: -2 },
-  aboutVersion: { color: colors.secondaryText, fontSize: 12, marginTop: 10 },
-  aboutBody: { color: colors.secondaryText, fontSize: 13, lineHeight: 20, marginBottom: 16 },
+  aboutLogo: { color: colors.text, fontSize: 24, fontWeight: 'bold' },
+  aboutTagline: { color: colors.accent, fontSize: 15, fontStyle: 'italic', marginTop: -2 },
+  aboutVersion: { color: colors.secondaryText, fontSize: 10, marginTop: 10 },
+  aboutBody: { color: colors.secondaryText, fontSize: 11, lineHeight: 18, marginBottom: 16 },
 
   fundSummaryRow: { flexDirection: 'row', marginBottom: 8 },
   fundSummaryCard: {
@@ -495,13 +594,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#252b37',
   },
-  fundSummaryLabel: { color: colors.secondaryText, fontSize: 12, marginBottom: 6 },
-  fundSummaryValue: { color: colors.text, fontSize: 18, fontWeight: 'bold' },
+  fundSummaryLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 6 },
+  fundSummaryValue: { color: colors.text, fontSize: 15, fontWeight: 'bold' },
 
   reportLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  reportIcon: { fontSize: 20, marginRight: 12 },
-  reportSubtitle: { color: colors.secondaryText, fontSize: 11, marginTop: 3 },
-  downloadIcon: { color: colors.accent, fontSize: 22, marginLeft: 8 },
+  reportIcon: { fontSize: 17, marginRight: 12 },
+  reportSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  downloadIcon: { color: colors.accent, fontSize: 19, marginLeft: 8 },
 
   plGrid: { flexDirection: 'row', marginBottom: 16 },
   plCard: {
@@ -513,8 +612,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#252b37',
   },
-  plLabel: { color: colors.secondaryText, fontSize: 12, marginBottom: 6 },
-  plValue: { color: colors.text, fontSize: 18, fontWeight: 'bold' },
+  plLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 6 },
+  plValue: { color: colors.text, fontSize: 15, fontWeight: 'bold' },
   chip: {
     borderWidth: 1,
     borderColor: '#2c3342',
@@ -524,7 +623,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   chipActive: { borderColor: colors.accent, backgroundColor: '#1d2540' },
-  chipText: { color: colors.secondaryText, fontSize: 13 },
+  chipText: { color: colors.secondaryText, fontSize: 11 },
   chipTextActive: { color: colors.accent, fontWeight: 'bold' },
 });
 

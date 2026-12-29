@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   ScrollView,
   TextInput,
@@ -22,7 +20,23 @@ import {
   Pill,
   detailStyles as ds,
 } from '../components/DetailUI';
-import { HOME_OPEN_IPOS, MUTUAL_FUNDS, HOME_RESEARCH } from '../constants/data';
+import {
+  fetchIpos,
+  fetchMutualFundDetail,
+  fetchMutualFunds,
+  fetchResearch,
+} from '../api/content';
+import {
+  formatNumber,
+  formatSigned,
+  formatSignedPct,
+} from '../api/market';
+import { useContent } from '../store/useContent';
+import { useStockLists } from '../store/useStockLists';
+import { useMarketData } from '../store/MarketDataContext';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
 
 const SAFE = ({ navigation, title, right, children }: any) => (
   <SafeAreaView style={ds.page}>
@@ -37,7 +51,7 @@ const SAFE = ({ navigation, title, right, children }: any) => (
 const SuccessView = ({ icon, title, subtitle, primaryTitle, onPrimary, onDone }: any) => (
   <View style={pStyles.successWrap}>
     <View style={pStyles.successIconCircle}>
-      <Text style={{ fontSize: 42 }}>{icon}</Text>
+      <AppIcon name={icon} style={{ fontSize: 36 }} />
     </View>
     <Text style={pStyles.successTitle}>{title}</Text>
     <Text style={pStyles.successSubtitle}>{subtitle}</Text>
@@ -50,94 +64,13 @@ const SuccessView = ({ icon, title, subtitle, primaryTitle, onPrimary, onDone }:
 /*                                    IPO                                     */
 /* -------------------------------------------------------------------------- */
 
-const IPOS = [
-  ...HOME_OPEN_IPOS.map((ipo, i) => ({
-    id: `open-${i}`,
-    name: ipo.name.replace('...', '') + (i === 0 ? ' Limited' : i === 1 ? ' Technologies' : ' Holdings'),
-    shortName: ipo.name,
-    tag: ipo.tag,
-    status: 'Open',
-    priceBand: ['₹418 - ₹440', '₹108 - ₹114', '₹120 - ₹126'][i] || '₹100 - ₹110',
-    lot: ['34 Shares', '130 Shares', '120 Shares'][i] || '100 Shares',
-    issueSize: ['₹1,200 Cr', '₹520 Cr', '₹860 Cr'][i] || '₹500 Cr',
-    dates: '08 Dec - 10 Dec 2026',
-    subscription: ['0.28x', '0.28x', '0.28x'][i],
-    logo: ipo.logo,
-    bg: ipo.bg,
-    fg: ipo.fg,
-    about:
-      'The company is engaged in manufacturing and technology solutions with a pan-India presence. Proceeds from the issue will be used for capacity expansion, debt repayment and general corporate purposes.',
-    revenue: '₹842 Cr',
-    pat: '₹96 Cr',
-    ipoQty: '34 Shares',
-  })),
-  {
-    id: 'up-1',
-    name: 'Nexus Logistics Limited',
-    shortName: 'Nexus Logistics',
-    tag: 'MAINBOARD',
-    status: 'Upcoming',
-    priceBand: '₹245 - ₹260',
-    lot: '57 Shares',
-    issueSize: '₹640 Cr',
-    dates: '12 Dec - 15 Dec 2026',
-    subscription: '—',
-    logo: 'NL',
-    bg: '#f2f2f2',
-    fg: '#1565c0',
-    about:
-      'Nexus Logistics provides warehousing, freight forwarding and supply chain solutions across 18 states in India. The IPO includes a fresh issue and an offer for sale.',
-    revenue: '₹1,120 Cr',
-    pat: '₹74 Cr',
-    ipoQty: '57 Shares',
-  },
-  {
-    id: 'up-2',
-    name: 'Aarambh Renewable Energy Limited',
-    shortName: 'Aarambh Renewable',
-    tag: 'SME',
-    status: 'Upcoming',
-    priceBand: '₹88 - ₹92',
-    lot: '1,200 Shares',
-    issueSize: '₹48 Cr',
-    dates: '14 Dec - 17 Dec 2026',
-    subscription: '—',
-    logo: 'AR',
-    bg: '#f2f2f2',
-    fg: '#1f8a4c',
-    about:
-      'Aarambh Renewable Energy develops rooftop and ground-mounted solar projects for commercial and industrial customers.',
-    revenue: '₹120 Cr',
-    pat: '₹11 Cr',
-    ipoQty: '1,200 Shares',
-  },
-  {
-    id: 'cl-1',
-    name: 'Vertex Pharma Labs Limited',
-    shortName: 'Vertex Pharma Labs',
-    tag: 'MAINBOARD',
-    status: 'Closed',
-    priceBand: '₹310 - ₹328',
-    lot: '45 Shares',
-    issueSize: '₹950 Cr',
-    dates: '01 Dec - 04 Dec 2026',
-    subscription: '12.4x',
-    logo: 'VP',
-    bg: '#f2f2f2',
-    fg: '#6a3fd6',
-    about:
-      'Vertex Pharma Labs manufactures generic formulations and active pharmaceutical ingredients for regulated markets including the US and Europe.',
-    revenue: '₹1,460 Cr',
-    pat: '₹182 Cr',
-    ipoQty: '45 Shares',
-  },
-];
-
 const IpoListScreen = ({ navigation }: any) => {
   const [tab, setTab] = useState('Open');
   const [status, setStatus] = useState('Allotted');
   const tabs = ['Open', 'Upcoming', 'Closed', 'Allotted'];
-  const visible = IPOS.filter(i => i.status === tab);
+  const { data, loading, error } = useContent(fetchIpos, []);
+  const allIpos = data?.ipos || [];
+  const visible = allIpos.filter(i => i.status === tab);
 
   return (
     <SafeAreaView style={ds.page}>
@@ -152,6 +85,10 @@ const IpoListScreen = ({ navigation }: any) => {
         ))}
       </View>
       <ScrollView contentContainerStyle={ds.content} showsVerticalScrollIndicator={false}>
+        {loading && <Text style={pStyles.aboutText}>Loading live IPO data…</Text>}
+        {error && !loading && (
+          <EmptyState icon="📣" title="IPO data unavailable" subtitle="Live IPO listings could not be loaded from the server right now." />
+        )}
         {tab === 'Allotted' && (
           <>
             <View style={pStyles.chipRow}>
@@ -190,7 +127,7 @@ const IpoListScreen = ({ navigation }: any) => {
                     </View>
                   </View>
                 </View>
-                <Text style={pStyles.ipoChevron}>›</Text>
+                <AppIcon name="›" style={pStyles.ipoChevron} />
               </View>
 
               <View style={pStyles.ipoStatsRow}>
@@ -209,7 +146,10 @@ const IpoListScreen = ({ navigation }: any) => {
               </View>
 
               <View style={pStyles.ipoFooter}>
-                <Text style={pStyles.ipoDates}>🗓 {ipo.dates}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <AppIcon name="calendar" size={12} color={colors.secondaryText} style={{ marginRight: 4 }} />
+                  <Text style={pStyles.ipoDates}>{ipo.dates}</Text>
+                </View>
                 {tab === 'Open' && (
                   <Text style={pStyles.ipoSub}>Subscribed {ipo.subscription}</Text>
                 )}
@@ -217,7 +157,7 @@ const IpoListScreen = ({ navigation }: any) => {
             </TouchableOpacity>
           ))}
 
-        {tab !== 'Allotted' && visible.length === 0 && (
+        {tab !== 'Allotted' && !loading && !error && visible.length === 0 && (
           <EmptyState icon="📣" title={`No ${tab.toLowerCase()} IPOs`} subtitle="Check back later for new public issues." />
         )}
 
@@ -230,16 +170,33 @@ const IpoListScreen = ({ navigation }: any) => {
   );
 };
 
+const fmtIpoDate = (value: any) => {
+  if (!value) return '—';
+  const ms = typeof value === 'number' ? value : Date.parse(String(value));
+  if (!Number.isFinite(ms)) return String(value);
+  const d = new Date(ms + 330 * 60000);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${String(d.getUTCDate()).padStart(2, '0')} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+};
+
 const IpoDetailScreen = ({ navigation, route }: any) => {
-  const ipo = route?.params?.ipo || IPOS[0];
+  const ipo = route?.params?.ipo;
+  if (!ipo) {
+    return (
+      <SAFE navigation={navigation} title="IPO Details">
+        <EmptyState icon="📣" title="IPO details unavailable" subtitle="Go back and select an IPO to view its live details." />
+      </SAFE>
+    );
+  }
   const canApply = ipo.status === 'Open';
-  const subPct = ipo.status === 'Open' ? 28 : ipo.status === 'Closed' ? 100 : 0;
+  const subNum = parseFloat(String(ipo.subscription || '').replace(/[^0-9.]/g, '')) || 0;
+  const subPct = Math.min(100, Math.max(0, Math.round(subNum * 10)));
 
   return (
     <SAFE navigation={navigation} title="IPO Details">
       <View style={pStyles.ipoDetailHero}>
         <View style={[pStyles.ipoLogo, { backgroundColor: ipo.bg, width: 56, height: 56, borderRadius: 14 }]}>
-          <Text style={[pStyles.ipoLogoText, { color: ipo.fg, fontSize: 18 }]}>{ipo.logo}</Text>
+          <Text style={[pStyles.ipoLogoText, { color: ipo.fg, fontSize: 15 }]}>{ipo.logo}</Text>
         </View>
         <Text style={pStyles.ipoDetailName}>{ipo.name}</Text>
         <View style={{ flexDirection: 'row', marginTop: 8 }}>
@@ -268,41 +225,32 @@ const IpoDetailScreen = ({ navigation, route }: any) => {
           <Text style={pStyles.subValue}>{ipo.subscription}</Text>
         </View>
         <View style={pStyles.progressTrack}>
-          <View style={[pStyles.progressFill, { width: `${Math.max(subPct, 8)}%` }]} />
+          <View style={[pStyles.progressFill, { width: `${Math.max(subPct, 4)}%` }]} />
         </View>
-        <View style={pStyles.subGrid}>
-          <View style={pStyles.subCell}>
-            <Text style={pStyles.subCellLabel}>QIB</Text>
-            <Text style={pStyles.subCellValue}>{ipo.status === 'Open' ? '0.42x' : ipo.status === 'Closed' ? '18.2x' : '—'}</Text>
-          </View>
-          <View style={pStyles.subCell}>
-            <Text style={pStyles.subCellLabel}>NII</Text>
-            <Text style={pStyles.subCellValue}>{ipo.status === 'Open' ? '0.31x' : ipo.status === 'Closed' ? '22.6x' : '—'}</Text>
-          </View>
-          <View style={pStyles.subCell}>
-            <Text style={pStyles.subCellLabel}>Retail</Text>
-            <Text style={pStyles.subCellValue}>{ipo.status === 'Open' ? '0.28x' : ipo.status === 'Closed' ? '8.9x' : '—'}</Text>
-          </View>
-        </View>
+        <Text style={ds.note}>
+          Source: {ipo.source === 'groww' ? 'Groww live IPO feed' : ipo.source || 'public feed'}
+          {ipo.isin ? ` • ISIN ${ipo.isin}` : ''}
+        </Text>
       </DetailCard>
 
       <Text style={ds.sectionTitle}>About the company</Text>
-      <Text style={pStyles.aboutText}>{ipo.about}</Text>
+      <Text style={pStyles.aboutText}>
+        {ipo.about || 'Company description is not provided by the live IPO feed.'}
+      </Text>
 
-      <Text style={ds.sectionTitle}>Financials (FY 2025)</Text>
+      <Text style={ds.sectionTitle}>Financials</Text>
       <DetailCard>
-        <DetailRow label="Revenue from operations" value={ipo.revenue} />
-        <DetailRow label="Profit after tax" value={ipo.pat} last />
+        <DetailRow label="Revenue from operations" value={ipo.revenue || '—'} />
+        <DetailRow label="Profit after tax" value={ipo.pat || '—'} last />
       </DetailCard>
 
       <Text style={ds.sectionTitle}>IPO timeline</Text>
       <DetailCard style={{ paddingVertical: 14 }}>
         {[
-          { label: 'Bid/Offer opens', value: ipo.dates.split(' - ')[0], done: ipo.status !== 'Upcoming' },
-          { label: 'Bid/Offer closes', value: ipo.dates.split(' - ')[1] || '10 Dec 2026', done: ipo.status !== 'Open' && ipo.status !== 'Upcoming' },
-          { label: 'Basis of allotment', value: '11 Dec 2026', done: false },
-          { label: 'Refunds / Credit to demat', value: '12-15 Dec 2026', done: false },
-          { label: 'Listing on exchanges', value: '16 Dec 2026', done: false },
+          { label: 'Bid/Offer opens', value: fmtIpoDate(ipo.openingDate), done: ipo.status !== 'Upcoming' },
+          { label: 'Bid/Offer closes', value: fmtIpoDate(ipo.closingDate), done: ipo.status === 'Closed' },
+          { label: 'Basis of allotment', value: fmtIpoDate(ipo.allotmentDate), done: ipo.status === 'Closed' },
+          { label: 'Listing on exchanges', value: fmtIpoDate(ipo.listingTimestamp), done: !!ipo.listingPrice },
         ].map((step, i, arr) => (
           <View key={step.label} style={[pStyles.timelineRow, i === arr.length - 1 && { marginBottom: 0 }]}>
             <View style={[pStyles.timelineDot, step.done && pStyles.timelineDotDone]} />
@@ -330,11 +278,18 @@ const IpoDetailScreen = ({ navigation, route }: any) => {
 };
 
 const IpoApplyScreen = ({ navigation, route }: any) => {
-  const ipo = route?.params?.ipo || IPOS[0];
+  const ipo = route?.params?.ipo;
   const [lots, setLots] = useState(1);
   const [cutOff, setCutOff] = useState(true);
-  const [upi, setUpi] = useState('ankit@okhdfc');
+  const [upi, setUpi] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  if (!ipo) {
+    return (
+      <SAFE navigation={navigation} title="Apply for IPO">
+        <EmptyState icon="📣" title="IPO unavailable" subtitle="Go back and select an open IPO to apply." />
+      </SAFE>
+    );
+  }
 
   const upper = Number(ipo.priceBand.split(' - ')[1].replace(/[^0-9]/g, '')) || 100;
   const lotNum = Number(ipo.lot.replace(/[^0-9]/g, '')) || 1;
@@ -371,7 +326,7 @@ const IpoApplyScreen = ({ navigation, route }: any) => {
         <TouchableOpacity
           style={pStyles.stepperBtn}
           onPress={() => setLots(Math.max(1, lots - 1))}>
-          <Text style={pStyles.stepperBtnText}>−</Text>
+          <AppIcon name="−" style={pStyles.stepperBtnText} />
         </TouchableOpacity>
         <View style={pStyles.stepperValueBox}>
           <Text style={pStyles.stepperValue}>{lots}</Text>
@@ -440,8 +395,27 @@ const IpoApplyScreen = ({ navigation, route }: any) => {
 /* -------------------------------------------------------------------------- */
 
 const MutualFundDetailScreen = ({ navigation, route }: any) => {
-  const fund = route?.params || MUTUAL_FUNDS[0];
+  const params = route?.params || {};
   const [mode, setMode] = useState('SIP');
+  const { data: fund, loading, error } = useContent(
+    () =>
+      params.code
+        ? fetchMutualFundDetail(params.code)
+        : fetchMutualFunds(params.name || '', 1).then(list => (list && list.length ? list[0] : null)),
+    [params.code, params.name],
+  );
+
+  if (loading || error || !fund) {
+    return (
+      <SAFE navigation={navigation} title="Mutual Fund">
+        <EmptyState
+          icon="🪴"
+          title={loading ? 'Loading fund…' : 'Fund details unavailable'}
+          subtitle="Live NAV and scheme details could not be loaded from AMFI right now."
+        />
+      </SAFE>
+    );
+  }
 
   return (
     <SAFE navigation={navigation} title="Mutual Fund">
@@ -450,34 +424,36 @@ const MutualFundDetailScreen = ({ navigation, route }: any) => {
           <Text style={pStyles.fundLogoText}>{fund.name.charAt(0)}</Text>
         </View>
         <Text style={pStyles.fundName}>{fund.name}</Text>
-        <Text style={pStyles.fundSub}>{fund.category} • {fund.investors}</Text>
-        <View style={{ flexDirection: 'row', marginTop: 10 }}>
-          <Pill label="EQUITY" tone="blue" />
-          <View style={{ marginLeft: 8 }}>
-            <Pill label="MODERATELY HIGH RISK" tone="red" />
-          </View>
+        <Text style={pStyles.fundSub}>{fund.fundHouse || fund.category}</Text>
+        <View style={{ flexDirection: 'row', marginTop: 10, flexWrap: 'wrap' }}>
+          <Pill label={fund.plan || 'Growth'} tone="blue" />
+          {!!fund.planCategory && (
+            <View style={{ marginLeft: 8 }}>
+              <Pill label={fund.planCategory} tone="grey" />
+            </View>
+          )}
         </View>
       </View>
 
       <View style={pStyles.fundMetrics}>
         <View style={pStyles.fundMetricCard}>
           <Text style={pStyles.fundMetricLabel}>NAV</Text>
-          <Text style={pStyles.fundMetricValue}>₹24.81</Text>
-          <Text style={pStyles.fundMetricSub}>08 Dec 2026</Text>
+          <Text style={pStyles.fundMetricValue}>{fund.navText}</Text>
+          <Text style={pStyles.fundMetricSub}>{fund.navDate}</Text>
         </View>
         <View style={pStyles.fundMetricCard}>
-          <Text style={pStyles.fundMetricLabel}>Min. SIP</Text>
-          <Text style={pStyles.fundMetricValue}>{fund.minSip}</Text>
-          <Text style={pStyles.fundMetricSub}>per month</Text>
+          <Text style={pStyles.fundMetricLabel}>Scheme code</Text>
+          <Text style={pStyles.fundMetricValue}>{fund.code}</Text>
+          <Text style={pStyles.fundMetricSub}>AMFI</Text>
         </View>
       </View>
 
       <Text style={ds.sectionTitle}>Trailing returns</Text>
       <View style={pStyles.fundMetrics}>
         {[
-          { label: '1Y', value: '18.4%' },
-          { label: '3Y', value: fund.returns },
-          { label: '5Y', value: '21.2%' },
+          { label: '1Y', value: fund.returnsText?.y1 ?? '—' },
+          { label: '3Y', value: fund.returnsText?.y3 ?? '—' },
+          { label: '5Y', value: fund.returnsText?.y5 ?? '—' },
         ].map(r => (
           <View key={r.label} style={pStyles.fundMetricCard}>
             <Text style={pStyles.fundMetricLabel}>{r.label} return</Text>
@@ -487,41 +463,13 @@ const MutualFundDetailScreen = ({ navigation, route }: any) => {
         ))}
       </View>
 
-      <Text style={ds.sectionTitle}>Riskometer</Text>
-      <DetailCard style={{ paddingVertical: 14 }}>
-        <View style={pStyles.riskBar}>
-          {['#2fd6a3', '#8fd14f', '#f0b429', '#f5822a', '#f0564a'].map((c, i) => (
-            <View
-              key={c}
-              style={[
-                pStyles.riskSegment,
-                { backgroundColor: c, opacity: i === 3 ? 1 : 0.35 },
-              ]}
-            />
-          ))}
-        </View>
-        <Text style={pStyles.riskLabel}>Moderately High Risk • Investors should expect volatility</Text>
-      </DetailCard>
-
-      <Text style={ds.sectionTitle}>Top holdings</Text>
-      <DetailCard>
-        {[
-          { name: 'HDFC Bank', pct: '9.2%' },
-          { name: 'ICICI Bank', pct: '7.8%' },
-          { name: 'Reliance Industries', pct: '6.4%' },
-          { name: 'Larsen & Toubro', pct: '4.9%' },
-          { name: 'Sun Pharma', pct: '4.1%' },
-        ].map((h, i, arr) => (
-          <DetailRow key={h.name} label={h.name} value={h.pct} last={i === arr.length - 1} />
-        ))}
-      </DetailCard>
-
       <Text style={ds.sectionTitle}>Fund details</Text>
       <DetailCard>
-        <DetailRow label="Category" value={fund.category} />
-        <DetailRow label="Fund manager" value="Rahul Baijal" />
-        <DetailRow label="Expense ratio" value="0.62%" />
-        <DetailRow label="Exit load" value="Nil after 1 year" last />
+        <DetailRow label="Fund house" value={fund.fundHouse || '—'} />
+        <DetailRow label="Category" value={fund.category || '—'} />
+        <DetailRow label="Scheme type" value={fund.schemeType || '—'} />
+        <DetailRow label="ISIN (Growth)" value={fund.isin || '—'} />
+        <DetailRow label="NAV date" value={fund.navDate || '—'} last />
       </DetailCard>
 
       <Text style={ds.sectionTitle}>Investment mode</Text>
@@ -532,29 +480,31 @@ const MutualFundDetailScreen = ({ navigation, route }: any) => {
       </View>
 
       <PrimaryButton
-        title={mode === 'SIP' ? `START SIP FROM ${fund.minSip}` : 'INVEST LUMPSUM'}
+        title={mode === 'SIP' ? 'START SIP' : 'INVEST LUMPSUM'}
         onPress={() =>
           navigation.navigate('SipSetup', {
+            code: fund.code,
             name: fund.name,
             mode,
             minSip: fund.minSip,
-            returns: fund.returns,
+            returns: fund.returnsText?.y3 || fund.returns,
           })
         }
       />
       <Text style={pStyles.disclaimer}>
-        Mutual fund investments are subject to market risks. Read all scheme related documents
-        carefully.
+        NAV and trailing returns are sourced from AMFI via api.mfapi.in. Past performance does not
+        guarantee future returns. Mutual fund investments are subject to market risks.
       </Text>
     </SAFE>
   );
 };
 
 const SipSetupScreen = ({ navigation, route }: any) => {
-  const name = route?.params?.name || MUTUAL_FUNDS[0].name;
+  const name = route?.params?.name || 'Mutual Fund';
+  const code = route?.params?.code;
   const mode = route?.params?.mode || 'SIP';
   const minSip = route?.params?.minSip || '₹100';
-  const returns = route?.params?.returns || '30%';
+  const returns = route?.params?.returns || '';
   const [amount, setAmount] = useState(mode === 'SIP' ? '500' : '5000');
   const [date, setDate] = useState('1st');
   const [duration, setDuration] = useState('5Y');
@@ -601,7 +551,10 @@ const SipSetupScreen = ({ navigation, route }: any) => {
   return (
     <SAFE navigation={navigation} title={mode === 'SIP' ? 'Start SIP' : 'Invest Lumpsum'}>
       <Text style={pStyles.applyName}>{name}</Text>
-      <Text style={pStyles.applySub}>Min. {mode === 'SIP' ? `SIP ${minSip}` : 'Lumpsum ₹5,000'} • Expected return {returns} p.a.</Text>
+      <Text style={pStyles.applySub}>
+        Min. {mode === 'SIP' ? `SIP ${minSip}` : 'Lumpsum ₹5,000'} • Expected return{' '}
+        {returns ? `${returns} p.a.` : 'assumed 12% p.a.'}
+      </Text>
 
       <Text style={ds.sectionTitle}>{mode === 'SIP' ? 'Monthly SIP amount' : 'One-time investment amount'}</Text>
       <View style={pStyles.amountBox}>
@@ -691,41 +644,20 @@ const SipSetupScreen = ({ navigation, route }: any) => {
 /*                                    ETF                                     */
 /* -------------------------------------------------------------------------- */
 
-const ETF_HOLDINGS: Record<string, { name: string; pct: string }[]> = {
-  TATAGOLD: [
-    { name: 'Gold Bullion', pct: '97.2%' },
-    { name: 'Cash & equivalents', pct: '2.8%' },
-  ],
-  NIFTYBEES: [
-    { name: 'HDFC Bank', pct: '9.1%' },
-    { name: 'ICICI Bank', pct: '8.2%' },
-    { name: 'Reliance Industries', pct: '7.6%' },
-    { name: 'Infosys', pct: '6.1%' },
-  ],
-  TATASILVER: [
-    { name: 'Silver Bullion', pct: '96.5%' },
-    { name: 'Cash & equivalents', pct: '3.5%' },
-  ],
-  ITBEES: [
-    { name: 'Infosys', pct: '14.2%' },
-    { name: 'TCS', pct: '13.8%' },
-    { name: 'HCL Technologies', pct: '9.3%' },
-  ],
-};
-
 const EtfDetailScreen = ({ navigation, route }: any) => {
   const p = route?.params || {};
-  const symbol = p.symbol || 'TATAGOLD';
-  const price = p.price || '₹12.47';
-  const change = p.change || '-₹0.03 (-0.24%)';
-  const up = p.up !== undefined ? p.up : false;
-  const note = p.note || '1Y Return: 12.40%';
-  const holdings = ETF_HOLDINGS[symbol] || [
-    { name: 'Reliance Industries', pct: '8.4%' },
-    { name: 'HDFC Bank', pct: '7.9%' },
-    { name: 'Tata Consultancy Services', pct: '6.2%' },
-  ];
-
+  const symbol = p.symbol || '';
+  const price = p.price || '—';
+  const change = p.change || '—';
+  const up = p.up;
+  const note = p.note || '';
+  if (!symbol) {
+    return (
+      <SAFE navigation={navigation} title="ETF Details">
+        <EmptyState icon="📦" title="ETF unavailable" subtitle="Search for an ETF to view its live quote." />
+      </SAFE>
+    );
+  }
   return (
     <SAFE navigation={navigation} title="ETF Details">
       <View style={pStyles.etfHero}>
@@ -733,44 +665,28 @@ const EtfDetailScreen = ({ navigation, route }: any) => {
           <Text style={pStyles.etfLogoText}>{symbol.slice(0, 2)}</Text>
         </View>
         <Text style={pStyles.etfSymbol}>{symbol}</Text>
-        <Text style={pStyles.etfSub}>ETF • NSE • Angel One Recommended</Text>
-        <Text style={[pStyles.etfPrice, { color: up ? colors.success : colors.error }]}>
-          {price} {up ? '▲' : '▼'}
-        </Text>
+        <Text style={pStyles.etfSub}>ETF • NSE</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={[pStyles.etfPrice, { color: up === false ? colors.error : colors.success }]}>{price}</Text>
+          <AppIcon name={up === false ? 'arrowDown' : 'arrowUp'} size={11} color={up === false ? colors.error : colors.success} style={{ marginLeft: 3 }} />
+        </View>
         <Text style={pStyles.etfChange}>{change}</Text>
       </View>
 
-      <View style={pStyles.fundMetrics}>
-        <View style={pStyles.fundMetricCard}>
-          <Text style={pStyles.fundMetricLabel}>Return</Text>
-          <Text style={[pStyles.fundMetricValue, { color: colors.success }]}>{note.replace('Return: ', '')}</Text>
-        </View>
-        <View style={pStyles.fundMetricCard}>
-          <Text style={pStyles.fundMetricLabel}>Expense ratio</Text>
-          <Text style={pStyles.fundMetricValue}>0.28%</Text>
-        </View>
-      </View>
+      {!!note && (
+        <>
+          <Text style={ds.sectionTitle}>Snapshot</Text>
+          <DetailCard>
+            <DetailRow label="Note" value={note} last />
+          </DetailCard>
+        </>
+      )}
 
       <Text style={ds.sectionTitle}>About this ETF</Text>
       <Text style={pStyles.aboutText}>
-        {symbol} is an exchange traded fund that tracks its underlying index or commodity. It trades
-        on NSE like a stock and can be bought in a single share, making it an affordable way to
-        diversify your portfolio.
+        {symbol} is an exchange traded fund listed on NSE. It trades like a stock and can be bought
+        in a single share. Quote shown here comes from the live NSE/Yahoo market feed.
       </Text>
-
-      <DetailCard>
-        <DetailRow label="Tracking error" value="0.04%" />
-        <DetailRow label="AUM" value="₹2,842 Cr" />
-        <DetailRow label="Fund house" value="Angel One / Tata AMC" />
-        <DetailRow label="Lot size" value="1 unit" last />
-      </DetailCard>
-
-      <Text style={ds.sectionTitle}>Top constituents</Text>
-      <DetailCard>
-        {holdings.map((h, i) => (
-          <DetailRow key={h.name} label={h.name} value={h.pct} last={i === holdings.length - 1} />
-        ))}
-      </DetailCard>
 
       <View style={{ flexDirection: 'row' }}>
         <PrimaryButton
@@ -796,103 +712,15 @@ const EtfDetailScreen = ({ navigation, route }: any) => {
 /*                              FIXED DEPOSIT                                 */
 /* -------------------------------------------------------------------------- */
 
-const FD_PLANS = [
-  { tenure: '1 Year', rate: '7.00%', min: '₹5,000' },
-  { tenure: '2 Years', rate: '7.25%', min: '₹5,000' },
-  { tenure: '3 Years', rate: '7.50%', min: '₹10,000' },
-  { tenure: '5 Years', rate: '7.75%', min: '₹10,000' },
-];
-
-const FdBookingScreen = ({ navigation }: any) => {
-  const [planIdx, setPlanIdx] = useState(2);
-  const [amount, setAmount] = useState('10000');
-  const [booked, setBooked] = useState(false);
-  const plan = FD_PLANS[planIdx];
-  const amt = Number(amount.replace(/[^0-9]/g, '')) || 0;
-  const years = Number(plan.tenure.split(' ')[0]) || 1;
-  const rate = Number(plan.rate.replace('%', '')) / 100;
-  const maturity = Math.round(amt * Math.pow(1 + rate, years));
-
-  if (booked) {
-    return (
-      <SAFE navigation={navigation} title="FD Booked">
-        <SuccessView
-          icon="🔒"
-          title="Fixed Deposit booked"
-          subtitle={`${plan.tenure} FD at ${plan.rate} p.a.\nInvested ₹${amt.toLocaleString('en-IN')}\nMaturity value ₹${maturity.toLocaleString('en-IN')}`}
-          primaryTitle="BOOK ANOTHER FD"
-          onPrimary={() => setBooked(false)}
-          onDone={() => navigation.goBack()}
-        />
-      </SAFE>
-    );
-  }
-
-  return (
-    <SAFE navigation={navigation} title="Book Fixed Deposit">
-      <Text style={ds.intro}>
-        Earn assured returns with a fixed deposit from our partner banks. Minimum investment ₹5,000.
-      </Text>
-
-      <Text style={ds.sectionTitle}>Choose tenure</Text>
-      {FD_PLANS.map((p, i) => (
-        <TouchableOpacity
-          key={p.tenure}
-          style={[pStyles.fdRow, planIdx === i && pStyles.fdRowActive]}
-          onPress={() => setPlanIdx(i)}>
-          <View style={{ flex: 1 }}>
-            <Text style={pStyles.fdTenure}>{p.tenure}</Text>
-            <Text style={pStyles.fdMin}>Min. {p.min}</Text>
-          </View>
-          <Text style={pStyles.fdRate}>{p.rate} p.a.</Text>
-          <View style={[pStyles.radio, planIdx === i && pStyles.radioOn]}>
-            {planIdx === i && <View style={pStyles.radioDot} />}
-          </View>
-        </TouchableOpacity>
-      ))}
-
-      <Text style={ds.sectionTitle}>Investment amount</Text>
-      <View style={pStyles.amountBox}>
-        <Text style={pStyles.rupee}>₹</Text>
-        <TextInput
-          style={pStyles.amountInput}
-          value={amount}
-          onChangeText={setAmount}
-          keyboardType="numeric"
-          placeholder="0"
-          placeholderTextColor={colors.secondaryText}
-        />
-      </View>
-      <View style={pStyles.chipRow}>
-        {['10000', '25000', '50000', '100000'].map(a => (
-          <Chip key={a} label={`₹${Number(a).toLocaleString('en-IN')}`} active={amount === a} onPress={() => setAmount(a)} />
-        ))}
-      </View>
-
-      <Text style={ds.sectionTitle}>Summary</Text>
-      <DetailCard>
-        <DetailRow label="Tenure" value={plan.tenure} />
-        <DetailRow label="Interest rate" value={`${plan.rate} p.a.`} />
-        <DetailRow label="Interest earned" value={`₹${(maturity - amt).toLocaleString('en-IN')}`} />
-        <DetailRow label="Maturity value" value={`₹${maturity.toLocaleString('en-IN')}`} valueColor={colors.success} last />
-      </DetailCard>
-
-      <PrimaryButton
-        title="BOOK FD"
-        onPress={() => {
-          if (amt < 5000) {
-            Alert.alert('Minimum amount', 'Minimum FD investment is ₹5,000.');
-            return;
-          }
-          setBooked(true);
-        }}
-      />
-      <Text style={pStyles.disclaimer}>
-        Fixed deposits are offered by partner banks/NBFCs. Interest is taxable as per your slab.
-      </Text>
-    </SAFE>
-  );
-};
+const FdBookingScreen = ({ navigation }: any) => (
+  <SAFE navigation={navigation} title="Book Fixed Deposit">
+    <EmptyState
+      icon="🔒"
+      title="FD rates unavailable"
+      subtitle="Live fixed deposit rates from partner banks are not exposed by the public data sources this app uses, so booking is disabled until those rates are available."
+    />
+  </SAFE>
+);
 
 /* -------------------------------------------------------------------------- */
 /*                                    OFS                                     */
@@ -930,16 +758,24 @@ const OfsScreen = ({ navigation }: any) => (
 /*                                 STOCK SIP                                  */
 /* -------------------------------------------------------------------------- */
 
-const STOCK_SIP_PLAN = [
-  { symbol: 'RELIANCE', price: '₹2,945.50', change: '+₹32.10 (+1.10%)', up: true, freq: 'Monthly • 5th', qty: '2 shares' },
-  { symbol: 'HDFCBANK', price: '₹1,684.20', change: '+₹12.10 (+0.72%)', up: true, freq: 'Monthly • 10th', qty: '3 shares' },
-  { symbol: 'INFY', price: '₹1,251.90', change: '+₹29.80 (+2.44%)', up: true, freq: 'Weekly • Mon', qty: '4 shares' },
-];
-
 const StockSipScreen = ({ navigation }: any) => {
+  const { HOME_TOP_MOVERS } = useStockLists();
+  const { getQuote } = useMarketData();
   const [freq, setFreq] = useState('Monthly');
   const [amount, setAmount] = useState('5000');
   const [created, setCreated] = useState(false);
+  const sipPlans = HOME_TOP_MOVERS.slice(0, 3).map((s: any, i: number) => {
+    const q = getQuote(s.symbol);
+    const up = q ? q.change >= 0 : !!s.up;
+    return {
+      symbol: s.symbol,
+      price: q ? `₹${formatNumber(q.ltp)}` : s.price,
+      change: q ? `${formatSigned(q.change)} (${formatSignedPct(q.change_pct)})` : s.change,
+      up,
+      freq: i === 0 ? 'Monthly • 5th' : i === 1 ? 'Monthly • 10th' : 'Weekly • Mon',
+      qty: '1 share',
+    };
+  });
 
   if (created) {
     return (
@@ -989,10 +825,10 @@ const StockSipScreen = ({ navigation }: any) => {
 
       <Text style={ds.sectionTitle}>Popular stock SIPs</Text>
       <DetailCard>
-        {STOCK_SIP_PLAN.map((s, i) => (
+        {sipPlans.map((s, i) => (
           <TouchableOpacity
             key={s.symbol}
-            style={[pStyles.stockSipRow, i === STOCK_SIP_PLAN.length - 1 && { borderBottomWidth: 0 }]}
+            style={[pStyles.stockSipRow, i === sipPlans.length - 1 && { borderBottomWidth: 0 }]}
             onPress={() => navigation.navigate('StockDetail', { symbol: s.symbol, exchange: 'NSE', price: s.price, change: s.change, up: s.up })}>
             <View style={{ flex: 1 }}>
               <Text style={pStyles.stockSipSymbol}>{s.symbol}</Text>
@@ -1024,41 +860,16 @@ const StockSipScreen = ({ navigation }: any) => {
 /*                              PRO INSIGHT / RESEARCH                        */
 /* -------------------------------------------------------------------------- */
 
-const PRO_CALLS = [
-  ...HOME_RESEARCH.map(r => ({
-    symbol: r.name,
-    contract: r.sub,
-    price: r.price,
-    change: r.change,
-    up: r.up,
-    target: r.target,
-    analyst: 'Manish Mehta',
-    type: 'Options Call',
-    rationale: 'Price action shows strong momentum above the 20-DMA with rising open interest and positive sector cues.',
-  })),
-  {
-    symbol: 'TATAMOTORS',
-    contract: 'Cash • 1M Target',
-    price: '₹742.30',
-    change: '+₹18.40 (+2.54%)',
-    up: true,
-    target: '12.4%',
-    analyst: 'Ruchit Jain',
-    type: 'Research Call',
-    rationale: 'JLR order book remains healthy and EV portfolio ramp-up supports margin expansion over the next two quarters.',
-  },
-];
-
 const ProInsightScreen = ({ navigation }: any) => {
   const [tab, setTab] = useState('Research Calls');
-  const calls = tab === 'Research Calls' ? PRO_CALLS.filter(c => c.type === 'Research Call') : PRO_CALLS.filter(c => c.type === 'Options Call');
-  const visible = calls.length ? calls : PRO_CALLS;
+  const { data, loading, error } = useContent(fetchResearch, []);
+  const items = tab === 'Research Calls' ? data?.stocks || [] : data?.options || [];
 
   return (
-    <SAFE navigation={navigation} title="Pro Insight" right={<Pill label="SEBI RA" tone="gold" />}>
+    <SAFE navigation={navigation} title="Pro Insight" right={<Pill label="LIVE DATA" tone="green" />}>
       <Text style={ds.intro}>
-        Curated research and options calls from SEBI-registered research analysts. 74% accuracy in
-        the last quarter.
+        Live market cards derived from real NSE/BSE option-chain open interest and cash market
+        moves. These are market observations for education, not analyst recommendations.
       </Text>
 
       <View style={pStyles.chipRow}>
@@ -1067,9 +878,14 @@ const ProInsightScreen = ({ navigation }: any) => {
         ))}
       </View>
 
-      {visible.map((c, i) => (
+      {loading && <Text style={pStyles.aboutText}>Loading live research cards…</Text>}
+      {error && !loading && (
+        <EmptyState icon="📊" title="Research data unavailable" subtitle="Live option-chain and market data could not be loaded right now." />
+      )}
+
+      {items.map(c => (
         <TouchableOpacity
-          key={`${c.symbol}-${i}`}
+          key={c.id}
           style={pStyles.callCard}
           activeOpacity={0.85}
           onPress={() => navigation.navigate('ResearchDetail', { call: c })}>
@@ -1085,64 +901,71 @@ const ProInsightScreen = ({ navigation }: any) => {
           </View>
           <View style={pStyles.callBottom}>
             <View>
-              <Text style={pStyles.callTargetLabel}>Target left</Text>
-              <Text style={pStyles.callTarget}>{c.target}</Text>
+              <Text style={pStyles.callTargetLabel}>{c.metaLabel}</Text>
+              <Text style={pStyles.callTarget}>{c.metaValue}</Text>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
-              <Text style={pStyles.callTargetLabel}>Analyst</Text>
+              <Text style={pStyles.callTargetLabel}>Source</Text>
               <Text style={pStyles.callAnalyst}>{c.analyst}</Text>
             </View>
           </View>
           <View style={pStyles.callDivider} />
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={pStyles.callType}>{c.type}</Text>
-            <Text style={pStyles.callView}>View call ›</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={pStyles.callView}>View call</Text><AppIcon name="chevronRight" size={14} color={StyleSheet.flatten(pStyles.callView)?.color || colors.accent} /></View>
           </View>
         </TouchableOpacity>
       ))}
 
       <Text style={ds.disclaimer}>
-        Research calls are for educational purposes. Past accuracy does not guarantee future
-        performance. Please read the SEBI research analyst disclosures.
+        Cards reflect live market data at the time of loading and are for educational purposes only.
+        Past performance does not guarantee future returns.
       </Text>
     </SAFE>
   );
 };
 
 const ResearchDetailScreen = ({ navigation, route }: any) => {
-  const c = route?.params?.call || PRO_CALLS[0];
+  const c = route?.params?.call;
+  if (!c) {
+    return (
+      <SAFE navigation={navigation} title="Research Call">
+        <EmptyState icon="📊" title="Research card unavailable" subtitle="Open Pro Insight to view live market cards." />
+      </SAFE>
+    );
+  }
   return (
-    <SAFE navigation={navigation} title="Research Call">
+    <SAFE navigation={navigation} title="Research Card">
       <View style={pStyles.callHero}>
         <Text style={pStyles.callHeroSymbol}>{c.symbol}</Text>
         <Text style={pStyles.callContract}>{c.contract}</Text>
-        <Text style={[pStyles.etfPrice, { color: c.up ? colors.success : colors.error }]}>
-          {c.price} {c.up ? '▲' : '▼'}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={[pStyles.etfPrice, { color: c.up ? colors.success : colors.error }]}>{c.price}</Text><AppIcon name={c.up ? 'arrowUp' : 'arrowDown'} size={11} color={c.up ? colors.success : colors.error} style={{ marginLeft: 3 }} /></View>
         <Text style={pStyles.etfChange}>{c.change}</Text>
         <View style={{ flexDirection: 'row', marginTop: 10 }}>
           <Pill label={c.type} tone="blue" />
           <View style={{ marginLeft: 8 }}>
-            <Pill label={`TARGET ${c.target}`} tone="green" />
+            <Pill label={`${c.metaLabel} ${c.metaValue}`} tone="green" />
           </View>
         </View>
       </View>
 
       <DetailCard>
-        <DetailRow label="Analyst" value={c.analyst} />
-        <DetailRow label="Call type" value={c.type} />
-        <DetailRow label="Upside potential" value={c.target} valueColor={colors.success} />
-        <DetailRow label="Recommended horizon" value="15-30 days" last />
+        <DetailRow label="Underlying" value={c.underlying || c.symbol} />
+        <DetailRow label="Contract" value={c.contract || '—'} />
+        <DetailRow label={c.metaLabel || 'Metric'} value={c.metaValue || '—'} valueColor={colors.success} />
+        {c.expiry ? <DetailRow label="Expiry" value={c.expiry} /> : null}
+        {c.strike ? <DetailRow label="Strike" value={formatNumber(c.strike, 0)} /> : null}
+        <DetailRow label="Source" value={c.analyst} last />
       </DetailCard>
 
-      <Text style={ds.sectionTitle}>Rationale</Text>
+      <Text style={ds.sectionTitle}>Market snapshot</Text>
       <Text style={pStyles.aboutText}>{c.rationale}</Text>
 
       <Text style={ds.sectionTitle}>Key risks</Text>
       <DetailCard style={{ paddingVertical: 14 }}>
         {[
           'Volatility in broader markets may impact short-term price movement',
-          'Positional calls may be reviewed if the stop loss is breached',
+          'Option values can decay quickly with time and implied volatility changes',
           'Sector-specific news flow can change the outlook',
         ].map(b => (
           <View key={b} style={ds.bulletRow}>
@@ -1165,8 +988,8 @@ const ResearchDetailScreen = ({ navigation, route }: any) => {
         />
       </View>
       <Text style={ds.disclaimer}>
-        This recommendation is issued by a SEBI-registered Research Analyst. Investments in
-        securities are subject to market risks.
+        This card reflects live market data and is not a SEBI research analyst recommendation.
+        Investments in securities are subject to market risks.
       </Text>
     </SAFE>
   );
@@ -1176,61 +999,22 @@ const ResearchDetailScreen = ({ navigation, route }: any) => {
 /*                          STOCK COLLECTIONS / BASKETS                       */
 /* -------------------------------------------------------------------------- */
 
-const COLLECTIONS = [
-  { name: 'Top Gainers Basket', desc: 'Momentum stocks with strong volume', count: 5, icon: '🚀', stocks: ['POLYCAB', 'TITAN', 'INFY', 'HCLTECH', 'LT'], cagr: '24.1%' },
-  { name: 'Dividend Champions', desc: 'High dividend yield large caps', count: 4, icon: '💰', stocks: ['ITC', 'ONGC', 'COALINDIA', 'POWERGRID'], cagr: '16.8%' },
-  { name: 'Defence Leaders', desc: 'Order-book strong defence companies', count: 4, icon: '🛡️', stocks: ['BEL', 'HAL', 'DATAPATTNS', 'BEML'], cagr: '31.4%' },
-  { name: 'EV & Mobility', desc: 'Companies driving the EV transition', count: 4, icon: '🔋', stocks: ['TATAMOTORS', 'M&M', 'TVSMOTOR', 'BAJAJ-AUTO'], cagr: '19.7%' },
-];
-
 const StockCollectionsScreen = ({ navigation }: any) => (
   <SAFE navigation={navigation} title="Stock Collections">
     <Text style={ds.intro}>
-      Ready-made baskets of stocks curated by Angel One research. Invest in a basket with a single
-      order.
+      Themed baskets are not offered by the public market data feeds used by this app, so no
+      curated stock collections are shown here.
     </Text>
-    <DetailCard style={{ paddingVertical: 14 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Text style={{ fontSize: 26, marginRight: 12 }}>🧺</Text>
-        <View style={{ flex: 1 }}>
-          <Text style={pStyles.collectionName}>Investment Baskets</Text>
-          <Text style={pStyles.collectionDesc}>
-            Themed baskets rebalanced by Angel One research — see active packs and the 6 discontinued
-            packs.
-          </Text>
-        </View>
-      </View>
+    <EmptyState
+      icon="🧺"
+      title="No live stock collections"
+      subtitle="Curated baskets are an Angel One advisory product and are not available from live public data."
+    >
       <OutlineButton
         title="OPEN INVESTMENT BASKETS"
-        style={{ marginTop: 12, marginBottom: 0 }}
         onPress={() => navigation.navigate('InvestmentBaskets')}
       />
-    </DetailCard>
-    {COLLECTIONS.map(c => (
-      <DetailCard key={c.name} style={{ paddingVertical: 14 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Text style={{ fontSize: 28, marginRight: 12 }}>{c.icon}</Text>
-          <View style={{ flex: 1 }}>
-            <Text style={pStyles.collectionName}>{c.name}</Text>
-            <Text style={pStyles.collectionDesc}>{c.desc}</Text>
-          </View>
-          <Pill label={`${c.cagr} CAGR`} tone="green" />
-        </View>
-        <Text style={pStyles.collectionStocks}>{c.stocks.join(' • ')}</Text>
-        <View style={{ flexDirection: 'row', marginTop: 10 }}>
-          <OutlineButton
-            title={`VIEW ${c.count} STOCKS`}
-            style={{ flex: 1, marginRight: 8, marginBottom: 0, marginTop: 0 }}
-            onPress={() => navigation.navigate('BasketOrders', { name: c.name, stocks: c.stocks })}
-          />
-          <PrimaryButton
-            title="INVEST"
-            style={{ flex: 1, marginLeft: 8, marginTop: 0, marginBottom: 0 }}
-            onPress={() => navigation.navigate('BasketOrders', { name: c.name, stocks: c.stocks })}
-          />
-        </View>
-      </DetailCard>
-    ))}
+    </EmptyState>
   </SAFE>
 );
 
@@ -1245,12 +1029,12 @@ const pStyles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 20,
   },
-  successTitle: { color: colors.text, fontSize: 21, fontWeight: 'bold', textAlign: 'center', marginBottom: 10 },
-  successSubtitle: { color: colors.secondaryText, fontSize: 13, textAlign: 'center', lineHeight: 21, marginBottom: 26 },
+  successTitle: { color: colors.text, fontSize: 18, fontWeight: 'bold', textAlign: 'center', marginBottom: 10 },
+  successSubtitle: { color: colors.secondaryText, fontSize: 11, textAlign: 'center', lineHeight: 18, marginBottom: 26 },
 
   tabsRow: { flexDirection: 'row', paddingHorizontal: 8 },
   tabBtn: { flex: 1, alignItems: 'center', paddingVertical: 10 },
-  tabText: { color: colors.secondaryText, fontSize: 13 },
+  tabText: { color: colors.secondaryText, fontSize: 11 },
   tabTextActive: { color: colors.accent, fontWeight: 'bold' },
   tabIndicator: { height: 2, backgroundColor: colors.accent, width: '70%', marginTop: 8, borderRadius: 2 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 },
@@ -1265,9 +1049,9 @@ const pStyles = StyleSheet.create({
   },
   ipoTopRow: { flexDirection: 'row', alignItems: 'center' },
   ipoLogo: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  ipoLogoText: { fontSize: 14, fontWeight: 'bold' },
-  ipoName: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  ipoChevron: { color: colors.secondaryText, fontSize: 22, marginLeft: 6 },
+  ipoLogoText: { fontSize: 12, fontWeight: 'bold' },
+  ipoName: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  ipoChevron: { color: colors.secondaryText, fontSize: 19, marginLeft: 6 },
   ipoStatsRow: {
     flexDirection: 'row',
     marginTop: 14,
@@ -1277,24 +1061,24 @@ const pStyles = StyleSheet.create({
   },
   ipoStat: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
   ipoStatLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 4 },
-  ipoStatValue: { color: colors.text, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  ipoStatValue: { color: colors.text, fontSize: 10, fontWeight: '700', textAlign: 'center' },
   ipoFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 },
-  ipoDates: { color: colors.secondaryText, fontSize: 12 },
-  ipoSub: { color: colors.accent, fontSize: 12, fontWeight: '600' },
-  disclaimer: { color: colors.secondaryText, fontSize: 11, lineHeight: 17, marginTop: 6, marginBottom: 24 },
+  ipoDates: { color: colors.secondaryText, fontSize: 10 },
+  ipoSub: { color: colors.accent, fontSize: 10, fontWeight: '600' },
+  disclaimer: { color: colors.secondaryText, fontSize: 10, lineHeight: 15, marginTop: 6, marginBottom: 24 },
 
   ipoDetailHero: { alignItems: 'center', paddingVertical: 14 },
-  ipoDetailName: { color: colors.text, fontSize: 19, fontWeight: 'bold', textAlign: 'center', marginTop: 12 },
+  ipoDetailName: { color: colors.text, fontSize: 16, fontWeight: 'bold', textAlign: 'center', marginTop: 12 },
   subHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  subLabel: { color: colors.secondaryText, fontSize: 12 },
-  subValue: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
+  subLabel: { color: colors.secondaryText, fontSize: 10 },
+  subValue: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
   progressTrack: { height: 8, borderRadius: 4, backgroundColor: '#252b37', overflow: 'hidden', marginBottom: 14 },
   progressFill: { height: 8, borderRadius: 4, backgroundColor: colors.accent },
   subGrid: { flexDirection: 'row' },
   subCell: { flex: 1, alignItems: 'center' },
-  subCellLabel: { color: colors.secondaryText, fontSize: 11, marginBottom: 4 },
-  subCellValue: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  aboutText: { color: colors.secondaryText, fontSize: 13, lineHeight: 21, marginBottom: 6 },
+  subCellLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 4 },
+  subCellValue: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  aboutText: { color: colors.secondaryText, fontSize: 11, lineHeight: 18, marginBottom: 6 },
   timelineRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 14 },
   timelineDot: {
     width: 12,
@@ -1306,11 +1090,11 @@ const pStyles = StyleSheet.create({
     marginTop: 3,
   },
   timelineDotDone: { borderColor: colors.accent, backgroundColor: colors.accent },
-  timelineLabel: { color: colors.text, fontSize: 13, fontWeight: '600' },
-  timelineValue: { color: colors.secondaryText, fontSize: 12, marginTop: 2 },
+  timelineLabel: { color: colors.text, fontSize: 11, fontWeight: '600' },
+  timelineValue: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
 
-  applyName: { color: colors.text, fontSize: 18, fontWeight: 'bold' },
-  applySub: { color: colors.secondaryText, fontSize: 12, marginTop: 4, marginBottom: 14 },
+  applyName: { color: colors.text, fontSize: 15, fontWeight: 'bold' },
+  applySub: { color: colors.secondaryText, fontSize: 10, marginTop: 4, marginBottom: 14 },
   stepperRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
   stepperBtn: {
     width: 52,
@@ -1322,7 +1106,7 @@ const pStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepperBtnText: { color: colors.text, fontSize: 24, fontWeight: '600' },
+  stepperBtnText: { color: colors.text, fontSize: 20, fontWeight: '600' },
   stepperValueBox: {
     flex: 1,
     height: 52,
@@ -1334,7 +1118,7 @@ const pStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepperValue: { color: colors.text, fontSize: 18, fontWeight: 'bold' },
+  stepperValue: { color: colors.text, fontSize: 15, fontWeight: 'bold' },
   stepperSub: { color: colors.secondaryText, fontSize: 10, marginTop: 1 },
   applyRow: {
     flexDirection: 'row',
@@ -1342,7 +1126,7 @@ const pStyles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 14,
   },
-  applyRowLabel: { color: colors.text, fontSize: 14 },
+  applyRowLabel: { color: colors.text, fontSize: 12 },
   togglePill: {
     borderWidth: 1,
     borderColor: '#2c3342',
@@ -1351,7 +1135,7 @@ const pStyles = StyleSheet.create({
     paddingVertical: 7,
   },
   togglePillOn: { borderColor: '#1f5a4e', backgroundColor: '#122a26' },
-  togglePillText: { color: colors.secondaryText, fontSize: 12, fontWeight: 'bold' },
+  togglePillText: { color: colors.secondaryText, fontSize: 10, fontWeight: 'bold' },
   input: {
     backgroundColor: '#1b1f28',
     borderRadius: 10,
@@ -1360,7 +1144,7 @@ const pStyles = StyleSheet.create({
     color: colors.text,
     paddingHorizontal: 16,
     paddingVertical: 13,
-    fontSize: 15,
+    fontSize: 13,
     marginBottom: 10,
   },
 
@@ -1374,9 +1158,9 @@ const pStyles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 10,
   },
-  fundLogoText: { color: colors.accent, fontSize: 22, fontWeight: 'bold' },
-  fundName: { color: colors.text, fontSize: 19, fontWeight: 'bold', textAlign: 'center' },
-  fundSub: { color: colors.secondaryText, fontSize: 12, marginTop: 5 },
+  fundLogoText: { color: colors.accent, fontSize: 19, fontWeight: 'bold' },
+  fundName: { color: colors.text, fontSize: 16, fontWeight: 'bold', textAlign: 'center' },
+  fundSub: { color: colors.secondaryText, fontSize: 10, marginTop: 5 },
   fundMetrics: { flexDirection: 'row', marginBottom: 6 },
   fundMetricCard: {
     flex: 1,
@@ -1387,12 +1171,12 @@ const pStyles = StyleSheet.create({
     padding: 13,
     marginRight: 8,
   },
-  fundMetricLabel: { color: colors.secondaryText, fontSize: 11, marginBottom: 5 },
-  fundMetricValue: { color: colors.text, fontSize: 17, fontWeight: 'bold' },
+  fundMetricLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 5 },
+  fundMetricValue: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
   fundMetricSub: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
   riskBar: { flexDirection: 'row', marginBottom: 10 },
   riskSegment: { flex: 1, height: 8, borderRadius: 3, marginRight: 4 },
-  riskLabel: { color: colors.secondaryText, fontSize: 11, lineHeight: 17 },
+  riskLabel: { color: colors.secondaryText, fontSize: 10, lineHeight: 15 },
 
   amountBox: {
     flexDirection: 'row',
@@ -1404,8 +1188,8 @@ const pStyles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 12,
   },
-  rupee: { color: colors.secondaryText, fontSize: 22, marginRight: 6 },
-  amountInput: { flex: 1, color: colors.text, fontSize: 24, fontWeight: 'bold', paddingVertical: 12 },
+  rupee: { color: colors.secondaryText, fontSize: 19, marginRight: 6 },
+  amountInput: { flex: 1, color: colors.text, fontSize: 20, fontWeight: 'bold', paddingVertical: 12 },
 
   etfHero: { alignItems: 'center', paddingVertical: 12 },
   etfLogo: {
@@ -1417,11 +1201,11 @@ const pStyles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 10,
   },
-  etfLogoText: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
-  etfSymbol: { color: colors.text, fontSize: 21, fontWeight: 'bold' },
-  etfSub: { color: colors.secondaryText, fontSize: 12, marginTop: 4 },
-  etfPrice: { fontSize: 22, fontWeight: 'bold', marginTop: 12 },
-  etfChange: { color: colors.secondaryText, fontSize: 13, marginTop: 4 },
+  etfLogoText: { color: '#fff', fontSize: 17, fontWeight: 'bold' },
+  etfSymbol: { color: colors.text, fontSize: 18, fontWeight: 'bold' },
+  etfSub: { color: colors.secondaryText, fontSize: 10, marginTop: 4 },
+  etfPrice: { fontSize: 19, fontWeight: 'bold', marginTop: 12 },
+  etfChange: { color: colors.secondaryText, fontSize: 11, marginTop: 4 },
 
   fdRow: {
     flexDirection: 'row',
@@ -1434,9 +1218,9 @@ const pStyles = StyleSheet.create({
     marginBottom: 10,
   },
   fdRowActive: { borderColor: colors.accent, backgroundColor: '#1a2133' },
-  fdTenure: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  fdMin: { color: colors.secondaryText, fontSize: 11, marginTop: 3 },
-  fdRate: { color: colors.success, fontSize: 15, fontWeight: 'bold', marginRight: 12 },
+  fdTenure: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  fdMin: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  fdRate: { color: colors.success, fontSize: 13, fontWeight: 'bold', marginRight: 12 },
   radio: {
     width: 20,
     height: 20,
@@ -1456,9 +1240,9 @@ const pStyles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#252b37',
   },
-  stockSipSymbol: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  stockSipMeta: { color: colors.secondaryText, fontSize: 11, marginTop: 3 },
-  stockSipPrice: { fontSize: 14, fontWeight: '700' },
+  stockSipSymbol: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  stockSipMeta: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  stockSipPrice: { fontSize: 12, fontWeight: '700' },
 
   callCard: {
     backgroundColor: '#1b1f28',
@@ -1469,23 +1253,23 @@ const pStyles = StyleSheet.create({
     marginBottom: 12,
   },
   callTop: { flexDirection: 'row', alignItems: 'flex-start' },
-  callSymbol: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
-  callContract: { color: colors.secondaryText, fontSize: 12, marginTop: 3 },
-  callPrice: { fontSize: 15, fontWeight: 'bold' },
-  callChange: { color: colors.secondaryText, fontSize: 11, marginTop: 3 },
+  callSymbol: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  callContract: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  callPrice: { fontSize: 13, fontWeight: 'bold' },
+  callChange: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
   callBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 },
-  callTargetLabel: { color: colors.secondaryText, fontSize: 11, marginBottom: 3 },
-  callTarget: { color: colors.success, fontSize: 16, fontWeight: 'bold' },
-  callAnalyst: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  callTargetLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 3 },
+  callTarget: { color: colors.success, fontSize: 14, fontWeight: 'bold' },
+  callAnalyst: { color: colors.text, fontSize: 11, fontWeight: '600' },
   callDivider: { height: 1, backgroundColor: '#252b37', marginVertical: 12 },
-  callType: { color: colors.secondaryText, fontSize: 12 },
-  callView: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  callType: { color: colors.secondaryText, fontSize: 10 },
+  callView: { color: colors.accent, fontSize: 10, fontWeight: '700' },
   callHero: { alignItems: 'center', paddingVertical: 10, marginBottom: 8 },
-  callHeroSymbol: { color: colors.text, fontSize: 23, fontWeight: 'bold' },
+  callHeroSymbol: { color: colors.text, fontSize: 20, fontWeight: 'bold' },
 
-  collectionName: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  collectionDesc: { color: colors.secondaryText, fontSize: 12, marginTop: 3 },
-  collectionStocks: { color: colors.secondaryText, fontSize: 11, marginTop: 12, lineHeight: 17 },
+  collectionName: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  collectionDesc: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  collectionStocks: { color: colors.secondaryText, fontSize: 10, marginTop: 12, lineHeight: 15 },
 });
 
 export {

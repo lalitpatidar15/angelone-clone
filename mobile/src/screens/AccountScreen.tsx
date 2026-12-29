@@ -1,16 +1,18 @@
 import React from 'react';
 import {
   View,
-  Text,
   TouchableOpacity,
   StyleSheet,
-  SafeAreaView,
   StatusBar,
   ScrollView,
   Alert,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
+import { useSession } from '../store/SessionContext';
 
 const SOCIALS = [
   { label: '📷', bg: '#d62976' },
@@ -21,7 +23,7 @@ const SOCIALS = [
 ];
 
 const AccountScreen = ({ navigation }: any) => {
-  const notAvailable = (title: string, message: string) => Alert.alert(title, message);
+  const { token, user, logout } = useSession();
 
   return (
     <SafeAreaView style={globalStyles.container}>
@@ -29,13 +31,13 @@ const AccountScreen = ({ navigation }: any) => {
 
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.backArrow}>←</Text>
+          <AppIcon name="←" style={styles.backArrow} />
         </TouchableOpacity>
         <Text style={styles.title}>Profile</Text>
         <TouchableOpacity
           style={styles.editIconContainer}
           onPress={() => navigation.navigate('Notifications')}>
-          <Text style={styles.editIcon}>🔔</Text>
+          <AppIcon name="🔔" style={styles.editIcon} />
           <View style={styles.bellDot} />
         </TouchableOpacity>
       </View>
@@ -45,15 +47,15 @@ const AccountScreen = ({ navigation }: any) => {
         <View style={styles.profileSection}>
           <View style={styles.profileInfo}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>👤</Text>
+              <AppIcon name="👤" style={styles.avatarText} />
             </View>
             <View>
-              <Text style={styles.name}>ANKIT PATIDAR</Text>
+              <Text style={styles.name}>{token && user ? user.name : 'Not signed in'}</Text>
               <View style={styles.clientIdContainer}>
                 <Text style={styles.clientId}>
-                  Client ID  <Text style={styles.clientIdValue}>A483704</Text>
+                  Client ID  <Text style={styles.clientIdValue}>{(token && user?.client_id) || '—'}</Text>
                 </Text>
-                <Text style={styles.copyIcon}>📋</Text>
+                <AppIcon name="📋" style={styles.copyIcon} />
               </View>
             </View>
           </View>
@@ -67,7 +69,7 @@ const AccountScreen = ({ navigation }: any) => {
             onPress={() => navigation.navigate('PersonalDetails')}
           />
           <ActionItem
-            title="Refer & Earn ₹2250"
+            title="Refer & Earn"
             icon="🤝"
             onPress={() => navigation.navigate('ReferAndEarn')}
           />
@@ -80,40 +82,17 @@ const AccountScreen = ({ navigation }: any) => {
         </View>
 
         {/* Authorised person */}
-        <Text style={styles.subHeading}>Know Your Authorised Person ⓘ</Text>
-        <View style={styles.adSection}>
-          <View style={styles.adHeader}>
-            <View style={styles.adAvatar}>
-              <Text style={styles.adAvatarText}>LV</Text>
-            </View>
-            <Text style={styles.adTitle}>LADANI VISH...</Text>
-            <View style={styles.goldBadge}>
-              <Text style={styles.goldBadgeText}>GOLD +PLUS</Text>
-            </View>
-          </View>
-          <View style={styles.adStats}>
-            <View style={styles.adStatItem}>
-              <Text style={styles.adStatValue}>22</Text>
-              <Text style={styles.adStatLabel}>Reviews</Text>
-            </View>
-            <View style={styles.adStatItem}>
-              <Text style={styles.adStatValue}>4.4/5</Text>
-              <Text style={styles.adStatLabel}>Ratings</Text>
-            </View>
-            <View style={styles.adStatItem}>
-              <Text style={styles.adStatValue}>Partner for</Text>
-              <Text style={styles.adStatLabel}>6Y</Text>
-            </View>
-          </View>
-          <View style={styles.adFooter}>
-            <TouchableOpacity onPress={() => navigation.navigate('AuthorisedPerson')}>
-              <Text style={styles.callBtnText}>CALL</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => navigation.navigate('Feedback')}>
-              <Text style={styles.ratingLink}>ADD A RATING</Text>
-            </TouchableOpacity>
-          </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={styles.subHeading}>Know Your Authorised Person</Text>
+          <AppIcon name="info" size={13} color={colors.secondaryText} style={{ marginLeft: 5 }} />
         </View>
+        <MenuItem
+          title="Authorised Person"
+          subtitle="Details are managed centrally and not available from the server in this build"
+          icon="🤝"
+          badge="Unavailable"
+          onPress={() => navigation.navigate('AuthorisedPerson')}
+        />
 
         {/* Manage Account */}
         <View style={styles.sectionHeader}>
@@ -131,8 +110,7 @@ const AccountScreen = ({ navigation }: any) => {
         />
         <MenuItem
           title="Quick Sell (DDPI)"
-          badge="Active"
-          subtitle="Sell stocks instantly without TPIN"
+          subtitle="Status unavailable in this build"
           icon="⚡"
           onPress={() => navigation.navigate('QuickSellDDPI')}
         />
@@ -144,8 +122,7 @@ const AccountScreen = ({ navigation }: any) => {
         />
         <MenuItem
           title="MTF"
-          badge="Active"
-          subtitle="Increase your buying power up to 4x"
+          subtitle="Buy stocks on margin (status unavailable in this build)"
           icon="📈"
           onPress={() => navigation.navigate('MTFDetails')}
         />
@@ -191,10 +168,9 @@ const AccountScreen = ({ navigation }: any) => {
         />
         <MenuItem
           title="Brokerage Charges"
-          subtitle="Current Plan: iTrade Premier Plus"
+          subtitle="Brokerage plan details are not available from the server"
           icon=""
           hideIcon
-          rightPill="Upgrade to Pro Plus"
           onPress={() => navigation.navigate('BrokerageCharges')}
         />
 
@@ -243,19 +219,27 @@ const AccountScreen = ({ navigation }: any) => {
           />
         </View>
 
-        <TouchableOpacity style={styles.logoutBtn} onPress={() => navigation.navigate('Login')}>
+        <TouchableOpacity
+          style={styles.logoutBtn}
+          onPress={() => {
+            logout();
+            navigation.navigate('Login');
+          }}>
           <Text style={styles.logoutText}>Log Out</Text>
-          <Text style={styles.arrowIcon}>›</Text>
+          <AppIcon name="›" style={styles.arrowIcon} />
         </TouchableOpacity>
 
-        <Text style={styles.versionText}>App Version 126.11.1 (1504)</Text>
+        <Text style={styles.versionText}>Angel One Clone • Mobile App</Text>
         <View style={{ height: 70 }} />
       </ScrollView>
 
       <TouchableOpacity
         style={styles.getHelpBtn}
         onPress={() => navigation.navigate('AskAngel')}>
-        <Text style={styles.getHelpText}>❓ GET HELP</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <AppIcon name="help" size={15} color={colors.text} style={{ marginRight: 6 }} />
+          <Text style={styles.getHelpText}>GET HELP</Text>
+        </View>
       </TouchableOpacity>
     </SafeAreaView>
   );
@@ -263,7 +247,7 @@ const AccountScreen = ({ navigation }: any) => {
 
 const ActionItem = ({ title, icon, onPress }: any) => (
   <TouchableOpacity style={styles.actionItem} onPress={onPress}>
-    <Text style={styles.actionIcon}>{icon}</Text>
+    <AppIcon name={icon} style={styles.actionIcon} />
     <Text style={styles.actionTitle}>{title}</Text>
   </TouchableOpacity>
 );
@@ -271,7 +255,7 @@ const ActionItem = ({ title, icon, onPress }: any) => (
 const MenuItem = ({ title, subtitle, icon, badge, hideIcon, rightPill, onPress }: any) => (
   <TouchableOpacity style={styles.menuItem} onPress={onPress}>
     <View style={styles.menuLeft}>
-      {!hideIcon && <Text style={styles.menuIcon}>{icon}</Text>}
+      {!hideIcon && <AppIcon name={icon} style={styles.menuIcon} />}
       <View style={{ flex: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Text style={styles.menuTitle}>{title}</Text>
@@ -289,23 +273,23 @@ const MenuItem = ({ title, subtitle, icon, badge, hideIcon, rightPill, onPress }
         <Text style={styles.rightPillText}>{rightPill}</Text>
       </View>
     )}
-    <Text style={[styles.arrowIcon, { marginLeft: 8 }]}>›</Text>
+    <AppIcon name="›" style={[styles.arrowIcon, { marginLeft: 8 }]} />
   </TouchableOpacity>
 );
 
 const SimpleRow = ({ title, onPress }: any) => (
   <TouchableOpacity style={styles.simpleRow} onPress={onPress}>
     <Text style={styles.simpleRowText}>{title}</Text>
-    <Text style={styles.arrowIcon}>›</Text>
+    <AppIcon name="›" style={styles.arrowIcon} />
   </TouchableOpacity>
 );
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 },
-  backArrow: { color: colors.text, fontSize: 24, marginRight: 16 },
-  title: { color: colors.text, fontSize: 20, fontWeight: 'bold', flex: 1 },
+  backArrow: { color: colors.text, fontSize: 20, marginRight: 16 },
+  title: { color: colors.text, fontSize: 17, fontWeight: 'bold', flex: 1 },
   editIconContainer: { padding: 6 },
-  editIcon: { fontSize: 20 },
+  editIcon: { fontSize: 17 },
   bellDot: {
     position: 'absolute',
     top: 2,
@@ -335,13 +319,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 14,
   },
-  avatarText: { fontSize: 20 },
-  name: { color: colors.text, fontSize: 18, fontWeight: 'bold' },
+  avatarText: { fontSize: 17 },
+  name: { color: colors.text, fontSize: 15, fontWeight: 'bold' },
   clientIdContainer: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
-  clientId: { color: colors.secondaryText, fontSize: 13 },
+  clientId: { color: colors.secondaryText, fontSize: 11 },
   clientIdValue: { color: colors.text, fontWeight: 'bold' },
-  copyIcon: { marginLeft: 8, fontSize: 12 },
-  arrowIcon: { color: colors.secondaryText, fontSize: 18 },
+  copyIcon: { marginLeft: 8, fontSize: 10 },
+  arrowIcon: { color: colors.secondaryText, fontSize: 15 },
 
   quickActions: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 8, paddingVertical: 10 },
   actionItem: {
@@ -356,10 +340,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#252b37',
   },
-  actionIcon: { fontSize: 18, marginRight: 10 },
-  actionTitle: { color: colors.text, fontSize: 13, fontWeight: '500', flex: 1 },
+  actionIcon: { fontSize: 15, marginRight: 10 },
+  actionTitle: { color: colors.text, fontSize: 11, fontWeight: '500', flex: 1 },
 
-  subHeading: { color: colors.text, fontSize: 15, fontWeight: 'bold', paddingHorizontal: 16, marginTop: 8, marginBottom: 10 },
+  subHeading: { color: colors.text, fontSize: 13, fontWeight: 'bold', paddingHorizontal: 16, marginTop: 8, marginBottom: 10 },
   adSection: {
     backgroundColor: '#1b1f28',
     marginHorizontal: 16,
@@ -379,14 +363,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 10,
   },
-  adAvatarText: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
-  adTitle: { color: colors.text, fontSize: 15, fontWeight: 'bold', flex: 1 },
+  adAvatarText: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
+  adTitle: { color: colors.text, fontSize: 13, fontWeight: 'bold', flex: 1 },
   goldBadge: { backgroundColor: '#3a3020', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16 },
-  goldBadgeText: { color: '#f5c542', fontSize: 12, fontWeight: 'bold' },
+  goldBadgeText: { color: '#f5c542', fontSize: 10, fontWeight: 'bold' },
   adStats: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 14 },
   adStatItem: { alignItems: 'center' },
-  adStatValue: { color: colors.text, fontSize: 13, fontWeight: '600' },
-  adStatLabel: { color: colors.secondaryText, fontSize: 12, marginTop: 2 },
+  adStatValue: { color: colors.text, fontSize: 11, fontWeight: '600' },
+  adStatLabel: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
   adFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -395,8 +379,8 @@ const styles = StyleSheet.create({
     borderTopColor: '#252b37',
     paddingTop: 12,
   },
-  callBtnText: { color: colors.accent, fontWeight: 'bold', fontSize: 13 },
-  ratingLink: { color: colors.accent, fontWeight: 'bold', fontSize: 13 },
+  callBtnText: { color: colors.accent, fontWeight: 'bold', fontSize: 11 },
+  ratingLink: { color: colors.accent, fontWeight: 'bold', fontSize: 11 },
 
   sectionHeader: {
     flexDirection: 'row',
@@ -408,8 +392,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#181b24',
     marginTop: 8,
   },
-  sectionTitle: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
-  sectionSubtitle: { color: colors.secondaryText, fontSize: 12, marginTop: 3 },
+  sectionTitle: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  sectionSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
 
   menuItem: {
     flexDirection: 'row',
@@ -421,9 +405,9 @@ const styles = StyleSheet.create({
     borderBottomColor: '#1b1f28',
   },
   menuLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  menuIcon: { fontSize: 20, marginRight: 14, width: 26, textAlign: 'center' },
-  menuTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
-  menuSubtitle: { color: colors.secondaryText, fontSize: 12, marginTop: 3 },
+  menuIcon: { fontSize: 17, marginRight: 14, width: 26, textAlign: 'center' },
+  menuTitle: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  menuSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
   badge: { backgroundColor: '#14342c', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginLeft: 8 },
   badgeText: { color: '#4fd1c5', fontSize: 10, fontWeight: 'bold' },
   rightPill: {
@@ -432,7 +416,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  rightPillText: { color: '#1b1f28', fontSize: 11, fontWeight: 'bold' },
+  rightPillText: { color: '#1b1f28', fontSize: 10, fontWeight: 'bold' },
 
   simpleList: { marginTop: 8, backgroundColor: '#181b24' },
   simpleRow: {
@@ -444,7 +428,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#232833',
   },
-  simpleRowText: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  simpleRowText: { color: colors.text, fontSize: 13, fontWeight: '600' },
   followRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -454,7 +438,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#232833',
   },
-  followLabel: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  followLabel: { color: colors.text, fontSize: 13, fontWeight: '600' },
   socialRow: { flexDirection: 'row' },
   socialCircle: {
     width: 30,
@@ -464,7 +448,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginLeft: 8,
   },
-  socialText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
+  socialText: { color: '#fff', fontSize: 10, fontWeight: 'bold' },
 
   logoutBtn: {
     flexDirection: 'row',
@@ -475,8 +459,8 @@ const styles = StyleSheet.create({
     marginTop: 10,
     backgroundColor: '#181b24',
   },
-  logoutText: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
-  versionText: { color: colors.secondaryText, textAlign: 'center', paddingVertical: 24, fontSize: 12 },
+  logoutText: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  versionText: { color: colors.secondaryText, textAlign: 'center', paddingVertical: 24, fontSize: 10 },
   getHelpBtn: {
     position: 'absolute',
     bottom: 18,
@@ -486,7 +470,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 26,
   },
-  getHelpText: { color: colors.text, fontWeight: 'bold', fontSize: 13 },
+  getHelpText: { color: colors.text, fontWeight: 'bold', fontSize: 11 },
 });
 
 export default AccountScreen;

@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   ScrollView,
-  TextInput,
   Alert,
 } from 'react-native';
 import { colors } from '../theme/colors';
+import {
+  fetchBonds,
+  fetchCurrencies,
+  fetchUsStocks,
+  type ContentBond,
+  type ContentCurrency,
+  type ContentUsSector,
+} from '../api/content';
+import { useContent } from '../store/useContent';
 import {
   DetailHeader,
   DetailCard,
@@ -22,6 +28,9 @@ import {
   Pill,
   detailStyles as ds,
 } from '../components/DetailUI';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
 
 const SAFE = ({ navigation, title, right, children }: any) => (
   <SafeAreaView style={ds.page}>
@@ -37,133 +46,10 @@ const SAFE = ({ navigation, title, right, children }: any) => (
 /*                              CORPORATE BONDS                               */
 /* -------------------------------------------------------------------------- */
 
-interface Bond {
-  id: string;
-  name: string;
-  issuer: string;
-  rating: string;
-  ratingTone: string;
-  ytm: number;
-  min: number;
-  face: number;
-  maturity: string;
-  years: number;
-  payout: string;
-  freq: number;
-  tags: string[];
-  secured: boolean;
-  type: string;
-}
-
-const BONDS: Bond[] = [
-  {
-    id: 'b1',
-    name: 'Muthoot Finance NCD 2029',
-    issuer: 'Muthoot Finance Ltd',
-    rating: 'AA+',
-    ratingTone: 'gold',
-    ytm: 9.25,
-    min: 1000,
-    face: 1000,
-    maturity: '15 Mar 2029',
-    years: 3,
-    payout: 'Monthly',
-    freq: 12,
-    tags: ['High Returns'],
-    secured: true,
-    type: 'NCD',
-  },
-  {
-    id: 'b2',
-    name: 'Tata Capital NCD 2028',
-    issuer: 'Tata Capital Financial Services Ltd',
-    rating: 'AAA',
-    ratingTone: 'green',
-    ytm: 8.1,
-    min: 1000,
-    face: 1000,
-    maturity: '22 Jun 2028',
-    years: 2.5,
-    payout: 'Quarterly',
-    freq: 4,
-    tags: ['Short-Term'],
-    secured: true,
-    type: 'NCD',
-  },
-  {
-    id: 'b3',
-    name: 'Shriram Finance NCD 2030',
-    issuer: 'Shriram Finance Ltd',
-    rating: 'AA+',
-    ratingTone: 'gold',
-    ytm: 10.75,
-    min: 5000,
-    face: 5000,
-    maturity: '10 Jan 2030',
-    years: 4,
-    payout: 'Monthly',
-    freq: 12,
-    tags: ['High Returns', 'Under ₹10,000'],
-    secured: true,
-    type: 'NCD',
-  },
-  {
-    id: 'b4',
-    name: 'Manappuram Finance NCD 2028',
-    issuer: 'Manappuram Finance Ltd',
-    rating: 'AA',
-    ratingTone: 'blue',
-    ytm: 10.1,
-    min: 1000,
-    face: 1000,
-    maturity: '28 Sep 2028',
-    years: 2.75,
-    payout: 'Monthly',
-    freq: 12,
-    tags: ['Under ₹10,000'],
-    secured: true,
-    type: 'NCD',
-  },
-  {
-    id: 'b5',
-    name: 'HDFC Bank Senior Bond 2030',
-    issuer: 'HDFC Bank Ltd',
-    rating: 'AAA',
-    ratingTone: 'green',
-    ytm: 8.4,
-    min: 10000,
-    face: 10000,
-    maturity: '05 Feb 2030',
-    years: 4,
-    payout: 'Annually',
-    freq: 1,
-    tags: ['Short-Term'],
-    secured: true,
-    type: 'Bond',
-  },
-  {
-    id: 'b6',
-    name: 'Indiabulls Housing Bond 2029',
-    issuer: 'Indiabulls Housing Finance Ltd',
-    rating: 'AA',
-    ratingTone: 'blue',
-    ytm: 11.2,
-    min: 1000,
-    face: 1000,
-    maturity: '19 Dec 2029',
-    years: 3,
-    payout: 'Quarterly',
-    freq: 4,
-    tags: ['High Returns', 'Under ₹10,000'],
-    secured: true,
-    type: 'Bond',
-  },
-];
-
 const BOND_FILTERS = ['All', 'High Returns', 'Under ₹10,000', 'Short-Term'];
 
-const bondsMatching = (filter: string) =>
-  filter === 'All' ? BONDS : BONDS.filter(b => b.tags.includes(filter));
+const bondsMatching = (bonds: ContentBond[], filter: string) =>
+  filter === 'All' ? bonds : bonds.filter(b => b.tags.includes(filter));
 
 const BondLogo = ({ name }: { name: string }) => (
   <View style={wStyles.bondLogo}>
@@ -173,34 +59,39 @@ const BondLogo = ({ name }: { name: string }) => (
 
 const BondsScreen = ({ navigation }: any) => {
   const [filter, setFilter] = useState('All');
-  const list = bondsMatching(filter);
+  const { data, loading, error } = useContent(fetchBonds, []);
+  const bonds = data || [];
+  const list = bondsMatching(bonds, filter);
+  const topYtm = bonds.reduce((m, b) => Math.max(m, Number(b.ytm) || 0), 0);
+  const minValues = bonds.map(b => Number(b.min) || 0).filter(v => v > 0);
+  const minInv = minValues.length ? Math.min(...minValues) : 0;
 
   return (
     <SAFE navigation={navigation} title="Corporate Bonds">
       <View style={wStyles.heroCard}>
         <View style={wStyles.rowBetween}>
           <View style={{ flex: 1 }}>
-            <Text style={wStyles.heroTitle}>Earn up to 12% p.a.</Text>
+            <Text style={wStyles.heroTitle}>Live corporate bonds</Text>
             <Text style={wStyles.heroSub}>
-              Exchange-listed, investment-grade corporate bonds with regular interest payouts.
+              Exchange-listed corporate bonds fetched live from Groww's public bond listings.
             </Text>
           </View>
-          <Text style={{ fontSize: 34, marginLeft: 10 }}>🏦</Text>
+          <AppIcon name="🏦" style={{ fontSize: 29, marginLeft: 10 }} />
         </View>
         <View style={wStyles.heroStats}>
           <View style={wStyles.heroStat}>
-            <Text style={wStyles.heroStatValue}>₹1,000</Text>
-            <Text style={wStyles.heroStatLabel}>Min. investment</Text>
+            <Text style={wStyles.heroStatValue}>{topYtm > 0 ? `Up to ${topYtm.toFixed(2)}%` : '—'}</Text>
+            <Text style={wStyles.heroStatLabel}>Indicative YTM</Text>
           </View>
           <View style={wStyles.heroStatDivider} />
           <View style={wStyles.heroStat}>
-            <Text style={wStyles.heroStatValue}>BBB+ & above</Text>
-            <Text style={wStyles.heroStatLabel}>Credit rating</Text>
+            <Text style={wStyles.heroStatValue}>{minInv > 0 ? `₹${minInv.toLocaleString('en-IN')}` : '—'}</Text>
+            <Text style={wStyles.heroStatLabel}>Lowest min. investment</Text>
           </View>
           <View style={wStyles.heroStatDivider} />
           <View style={wStyles.heroStat}>
-            <Text style={wStyles.heroStatValue}>Sell Anytime</Text>
-            <Text style={wStyles.heroStatLabel}>Early exit facility</Text>
+            <Text style={wStyles.heroStatValue}>{loading ? '…' : `${bonds.length}`}</Text>
+            <Text style={wStyles.heroStatLabel}>Live listings</Text>
           </View>
         </View>
       </View>
@@ -211,68 +102,79 @@ const BondsScreen = ({ navigation }: any) => {
         ))}
       </ScrollView>
 
-      {list.length === 0 ? (
+      {loading && <Text style={wStyles.cardSub}>Loading live bond listings…</Text>}
+      {error && !loading && (
         <EmptyState
           icon="🏦"
-          title="No bonds in this category"
-          subtitle="Try another filter to explore more corporate bonds."
+          title="Bond listings unavailable"
+          subtitle="Live bond listings could not be loaded from Groww right now."
         />
-      ) : (
-        list.map(bond => (
-          <TouchableOpacity
-            key={bond.id}
-            style={wStyles.card}
-            activeOpacity={0.85}
-            onPress={() => navigation.navigate('BondDetail', { bond })}>
-            <View style={wStyles.rowBetween}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                <BondLogo name={bond.issuer} />
-                <View style={{ flex: 1 }}>
-                  <Text style={wStyles.cardTitle} numberOfLines={1}>
-                    {bond.name}
-                  </Text>
-                  <Text style={wStyles.cardSub} numberOfLines={1}>
-                    {bond.issuer}
-                  </Text>
-                </View>
-              </View>
-              <View style={{ marginLeft: 8 }}>
-                <Pill label={bond.rating} tone={bond.ratingTone} />
-              </View>
-            </View>
-
-            <View style={wStyles.statsRow}>
-              <View style={wStyles.statCell}>
-                <Text style={wStyles.statValue}>{bond.ytm}%</Text>
-                <Text style={wStyles.statLabel}>Indicative YTM</Text>
-              </View>
-              <View style={wStyles.statCell}>
-                <Text style={wStyles.statValueLight}>{bond.maturity}</Text>
-                <Text style={wStyles.statLabel}>Maturity</Text>
-              </View>
-              <View style={wStyles.statCell}>
-                <Text style={wStyles.statValueLight}>{bond.payout}</Text>
-                <Text style={wStyles.statLabel}>Interest payout</Text>
-              </View>
-            </View>
-
-            <View style={wStyles.cardFooter}>
-              <Text style={wStyles.cardMeta}>
-                Min. investment ₹{bond.min.toLocaleString('en-IN')} • {bond.type}
-              </Text>
-              <Text style={wStyles.cardLink}>View Details ›</Text>
-            </View>
-          </TouchableOpacity>
-        ))
       )}
+      {!loading && !error && list.length === 0 && (
+        <EmptyState
+          icon="🏦"
+          title={bonds.length === 0 ? 'No live bond listings' : 'No bonds in this category'}
+          subtitle={
+            bonds.length === 0
+              ? 'The live feed returned no bond listings right now.'
+              : 'Try another filter to explore more corporate bonds.'
+          }
+        />
+      )}
+      {list.map(bond => (
+        <TouchableOpacity
+          key={bond.id}
+          style={wStyles.card}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('BondDetail', { bond })}>
+          <View style={wStyles.rowBetween}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <BondLogo name={bond.issuer} />
+              <View style={{ flex: 1 }}>
+                <Text style={wStyles.cardTitle} numberOfLines={1}>
+                  {bond.name}
+                </Text>
+                <Text style={wStyles.cardSub} numberOfLines={1}>
+                  {bond.issuer}
+                </Text>
+              </View>
+            </View>
+            <View style={{ marginLeft: 8 }}>
+              <Pill label={bond.rating} tone={bond.ratingTone} />
+            </View>
+          </View>
 
-      <Text style={ds.sectionTitle}>Why invest in Corporate Bonds?</Text>
+          <View style={wStyles.statsRow}>
+            <View style={wStyles.statCell}>
+              <Text style={wStyles.statValue}>{bond.ytm}%</Text>
+              <Text style={wStyles.statLabel}>Indicative YTM</Text>
+            </View>
+            <View style={wStyles.statCell}>
+              <Text style={wStyles.statValueLight}>{bond.maturity}</Text>
+              <Text style={wStyles.statLabel}>Maturity / tenure</Text>
+            </View>
+            <View style={wStyles.statCell}>
+              <Text style={wStyles.statValueLight}>{bond.payout}</Text>
+              <Text style={wStyles.statLabel}>Interest payout</Text>
+            </View>
+          </View>
+
+          <View style={wStyles.cardFooter}>
+            <Text style={wStyles.cardMeta}>
+              Min. investment ₹{bond.min.toLocaleString('en-IN')} • {bond.type}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={wStyles.cardLink}>View Details</Text><AppIcon name="chevronRight" size={14} color={StyleSheet.flatten(wStyles.cardLink)?.color || colors.accent} /></View>
+          </View>
+        </TouchableOpacity>
+      ))}
+
+      <Text style={ds.sectionTitle}>About corporate bonds</Text>
       <DetailCard style={{ paddingVertical: 6 }}>
         {[
-          'Higher yields — indicative YTM of up to 12% p.a., higher than traditional fixed-income options.',
-          'Regular payouts — interest credited to your bank account monthly, quarterly or annually as per bond terms.',
-          'Sell Anytime — request an early exit before maturity, subject to market conditions and daily quota.',
-          'Investment-grade — all bonds are rated BBB+ and above and are listed on the exchange.',
+          'Indicative yields are shown per live listing and change with market prices.',
+          'Interest payout frequency, tenure and credit rating are taken from each live listing.',
+          'Credit ratings are agency opinions, not guarantees of repayment.',
+          'Bonds are subject to credit, interest-rate and liquidity risk.',
         ].map(t => (
           <View key={t} style={ds.bulletRow}>
             <Text style={ds.bulletDot}>•</Text>
@@ -283,63 +185,47 @@ const BondsScreen = ({ navigation }: any) => {
 
       <Text style={ds.disclaimer}>
         Fixed returns are not guaranteed. Investments in debt securities are subject to credit, market
-        and liquidity risks. Read all offer documents carefully before investing.
+        and liquidity risks. Read all offer documents carefully before investing. Bond data source:
+        Groww public listings.
       </Text>
     </SAFE>
   );
 };
 
 const BondDetailScreen = ({ navigation, route }: any) => {
-  const bond: Bond = route?.params?.bond || BONDS[0];
-  const [stage, setStage] = useState<'detail' | 'order' | 'paid'>('detail');
-  const [units, setUnits] = useState(Math.max(1, Math.round(bond.min / bond.face)));
+  const bond: ContentBond | undefined = route?.params?.bond;
+  const [stage, setStage] = useState<'detail' | 'order'>('detail');
+  const [units, setUnits] = useState(1);
   const [showPayouts, setShowPayouts] = useState(false);
   const [payment, setPayment] = useState('UPI');
 
-  const maxUnits = 400;
-  const investment = units * bond.face;
-  const annualInterest = (investment * bond.ytm) / 100;
-  const perPayout = annualInterest / bond.freq;
-  const totalPayouts = Math.max(1, Math.round(bond.years * bond.freq));
-  const totalInterest = perPayout * totalPayouts;
-  const maturityValue = investment + totalInterest;
-
-  if (stage === 'paid') {
+  if (!bond) {
     return (
-      <SAFE navigation={navigation} title="Order Placed">
-        <View style={wStyles.successWrap}>
-          <View style={wStyles.successIcon}>
-            <Text style={{ fontSize: 40 }}>✅</Text>
-          </View>
-          <Text style={wStyles.successTitle}>Bond order placed successfully</Text>
-          <Text style={wStyles.successSub}>
-            Your application for {bond.name} has been submitted to the exchange.
-          </Text>
-        </View>
-        <DetailCard>
-          <DetailRow label="Bond" value={bond.name} />
-          <DetailRow label="Units" value={`${units}`} />
-          <DetailRow label="Amount paid" value={`₹${investment.toLocaleString('en-IN')}`} valueColor={colors.success} />
-          <DetailRow label="Payment method" value={payment} />
-          <DetailRow label="Order ID" value="BND081226000418" />
-          <DetailRow label="Credit date" value="T+1 working day" last />
-        </DetailCard>
-        <Text style={ds.note}>
-          Your bonds will appear under Portfolio → Corporate Bonds after allotment. Interest payouts
-          will be credited to your registered bank account as per the payout schedule.
-        </Text>
-        <PrimaryButton
-          title="VIEW PORTFOLIO"
-          onPress={() => navigation.navigate('Main', { screen: 'Portfolio' })}
+      <SAFE navigation={navigation} title="Bond Details">
+        <EmptyState
+          icon="🏦"
+          title="Bond details unavailable"
+          subtitle="Go back and select a live bond listing to view its details."
         />
-        <OutlineButton title="BACK TO BONDS" onPress={() => navigation.goBack()} />
       </SAFE>
     );
   }
 
+  const face = Number(bond.face) || Number(bond.min) || 0;
+  const ytm = Number(bond.ytm) || 0;
+  const freq = Number(bond.freq) || 1;
+  const years = Number(bond.years) || 0;
+  const maxUnits = 400;
+  const investment = units * face;
+  const annualInterest = (investment * ytm) / 100;
+  const perPayout = annualInterest / freq;
+  const totalPayouts = years > 0 ? Math.max(1, Math.round(years * freq)) : 0;
+  const totalInterest = perPayout * totalPayouts;
+  const maturityValue = investment + totalInterest;
+
   if (stage === 'order') {
     return (
-      <SAFE navigation={navigation} title="Place Bond Order">
+      <SAFE navigation={navigation} title="Review Bond Order">
         <View style={wStyles.orderHead}>
           <BondLogo name={bond.issuer} />
           <View style={{ flex: 1, marginLeft: 12 }}>
@@ -355,7 +241,7 @@ const BondDetailScreen = ({ navigation, route }: any) => {
           <TouchableOpacity
             style={wStyles.stepBtn}
             onPress={() => setUnits(Math.max(1, units - 1))}>
-            <Text style={wStyles.stepBtnText}>−</Text>
+            <AppIcon name="−" style={wStyles.stepBtnText} />
           </TouchableOpacity>
           <View style={wStyles.stepValueBox}>
             <Text style={wStyles.stepValue}>{units}</Text>
@@ -368,7 +254,7 @@ const BondDetailScreen = ({ navigation, route }: any) => {
           </TouchableOpacity>
         </View>
         <Text style={wStyles.helperText}>
-          1 unit = ₹{bond.face.toLocaleString('en-IN')} face value • Allowed range 1 – {maxUnits} units
+          1 unit = ₹{face.toLocaleString('en-IN')} face value • Allowed range 1 – {maxUnits} units
         </Text>
         <View style={wStyles.chipRow}>
           {[1, 5, 10, 25, 50, 100].map(u => (
@@ -385,7 +271,6 @@ const BondDetailScreen = ({ navigation, route }: any) => {
 
         <DetailCard>
           <DetailRow label="Investment amount" value={`₹${investment.toLocaleString('en-IN')}`} />
-          <DetailRow label="Brokerage & charges" value="₹0" />
           <DetailRow label="Estimated annual interest" value={`₹${Math.round(annualInterest).toLocaleString('en-IN')}`} />
           <DetailRow
             label="Total payable"
@@ -395,11 +280,19 @@ const BondDetailScreen = ({ navigation, route }: any) => {
           />
         </DetailCard>
 
-        <PrimaryButton title="PLACE ORDER" onPress={() => setStage('paid')} />
+        <PrimaryButton
+          title="PLACE ORDER"
+          onPress={() =>
+            Alert.alert(
+              'Order not placed',
+              'This build only displays live market data and does not submit bond orders. No order was placed.',
+            )
+          }
+        />
         <OutlineButton title="BACK TO DETAILS" onPress={() => setStage('detail')} />
         <Text style={ds.disclaimer}>
           By placing the order you agree to the bond's offer document and terms. Allotment is subject
-          to availability at the time of execution.
+          to availability at the time of execution. Estimated values use the live indicative YTM.
         </Text>
       </SAFE>
     );
@@ -433,12 +326,9 @@ const BondDetailScreen = ({ navigation, route }: any) => {
           </View>
         </View>
         <View style={wStyles.tagRow}>
-          <Pill label="SELL ANYTIME" tone="blue" />
+          <Pill label={bond.type || 'BOND'} tone="blue" />
           <View style={{ marginLeft: 8 }}>
-            <Pill label={bond.secured ? 'SECURED' : 'UNSECURED'} tone="green" />
-          </View>
-          <View style={{ marginLeft: 8 }}>
-            <Pill label="EXCHANGE LISTED" tone="grey" />
+            <Pill label={`${bond.source || 'PUBLIC'} FEED`} tone="grey" />
           </View>
         </View>
       </View>
@@ -448,16 +338,15 @@ const BondDetailScreen = ({ navigation, route }: any) => {
         <DetailRow label="Issuer" value={bond.issuer} />
         <DetailRow label="Instrument type" value={bond.type} />
         <DetailRow label="Credit rating" value={bond.rating} />
-        <DetailRow label="Face value" value={`₹${bond.face.toLocaleString('en-IN')}`} />
-        <DetailRow label="Maturity date" value={bond.maturity} />
-        <DetailRow label="Interest payout" value={`${bond.payout}`} />
-        <DetailRow label="Listing" value="NSE • Exchange listed" />
-        <DetailRow label="Security" value={bond.secured ? 'Secured by pledged assets' : 'Unsecured'} />
-        <DetailRow
-          label="Taxation"
-          value="Interest taxed at slab rate; LTCG @ 12.5% after 12 months"
-          last
-        />
+        <DetailRow label="Face value" value={face > 0 ? `₹${face.toLocaleString('en-IN')}` : '—'} />
+        <DetailRow label="Minimum investment" value={bond.min > 0 ? `₹${bond.min.toLocaleString('en-IN')}` : '—'} />
+        <DetailRow label="Maturity / tenure" value={bond.maturity} />
+        <DetailRow label="Interest payout" value={bond.payout} />
+        {bond.bondScore !== null && bond.bondScore !== undefined && (
+          <DetailRow label="Bond score" value={`${bond.bondScore}`} />
+        )}
+        {!!bond.isin && <DetailRow label="ISIN" value={bond.isin} />}
+        <DetailRow label="Data source" value={bond.source || '—'} last />
       </DetailCard>
 
       <Text style={ds.sectionTitle}>Returns calculator</Text>
@@ -467,7 +356,7 @@ const BondDetailScreen = ({ navigation, route }: any) => {
           <TouchableOpacity
             style={wStyles.stepBtn}
             onPress={() => setUnits(Math.max(1, units - 1))}>
-            <Text style={wStyles.stepBtnText}>−</Text>
+            <AppIcon name="−" style={wStyles.stepBtnText} />
           </TouchableOpacity>
           <View style={wStyles.stepValueBox}>
             <Text style={wStyles.stepValue}>{units}</Text>
@@ -485,10 +374,10 @@ const BondDetailScreen = ({ navigation, route }: any) => {
           ))}
         </View>
         <DetailRow label="Investment" value={`₹${investment.toLocaleString('en-IN')}`} />
-        <DetailRow label="Interest per payout" value={`₹${Math.round(perPayout).toLocaleString('en-IN')}`} />
-        <DetailRow label="Total interest" value={`₹${Math.round(totalInterest).toLocaleString('en-IN')}`} valueColor={colors.success} />
+        <DetailRow label="Estimated interest per payout" value={`₹${Math.round(perPayout).toLocaleString('en-IN')}`} />
+        <DetailRow label="Estimated total interest" value={`₹${Math.round(totalInterest).toLocaleString('en-IN')}`} valueColor={colors.success} />
         <DetailRow
-          label="Maturity value"
+          label="Estimated maturity value"
           value={`₹${Math.round(maturityValue).toLocaleString('en-IN')}`}
           valueColor={colors.accent}
           last
@@ -496,39 +385,49 @@ const BondDetailScreen = ({ navigation, route }: any) => {
         <TouchableOpacity
           style={wStyles.payoutToggle}
           onPress={() => setShowPayouts(v => !v)}>
-          <Text style={wStyles.cardLink}>
-            {showPayouts ? 'Hide Payouts ▲' : 'View Payouts ▼'}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={wStyles.cardLink}>{showPayouts ? 'Hide Payouts' : 'View Payouts'}</Text>
+            <AppIcon
+              name={showPayouts ? 'chevronUp' : 'chevronDown'}
+              size={13}
+              color={colors.accent}
+              style={{ marginLeft: 4 }}
+            />
+          </View>
         </TouchableOpacity>
       </DetailCard>
 
       {showPayouts && (
         <DetailCard>
           <DetailRow label="Payout frequency" value={bond.payout} />
-          <DetailRow label="Interest per payout" value={`₹${Math.round(perPayout).toLocaleString('en-IN')}`} />
-          <DetailRow label="Payouts per year" value={`${bond.freq}`} />
-          <DetailRow label="Total payouts" value={`${totalPayouts}`} />
-          <DetailRow label="Total interest earned" value={`₹${Math.round(totalInterest).toLocaleString('en-IN')}`} />
+          <DetailRow label="Estimated interest per payout" value={`₹${Math.round(perPayout).toLocaleString('en-IN')}`} />
+          <DetailRow label="Payouts per year" value={`${freq}`} />
+          <DetailRow label="Total payouts" value={totalPayouts > 0 ? `${totalPayouts}` : '—'} />
+          <DetailRow label="Estimated total interest" value={`₹${Math.round(totalInterest).toLocaleString('en-IN')}`} />
           <DetailRow label="Principal returned at maturity" value={`₹${investment.toLocaleString('en-IN')}`} last />
           <Text style={wStyles.payoutNote}>
             Interest is credited directly to your registered bank account on each payout date.
+            Figures are estimates based on the live indicative YTM and tenure.
           </Text>
         </DetailCard>
       )}
 
       <View style={wStyles.sellAnyBox}>
-        <Text style={wStyles.sellAnyTitle}>💡 Sell Anytime — early exit</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <AppIcon name="bulb" size={15} color="#f5c542" style={{ marginRight: 6 }} />
+          <Text style={wStyles.sellAnyTitle}>Early exit</Text>
+        </View>
         <Text style={wStyles.sellAnyText}>
-          Hold until maturity or request an early exit by selling your bonds before maturity. Early
-          exits are subject to prevailing interest rates, daily quota, issuer credit events and
-          applicable exit charges.
+          Selling before maturity depends on exchange liquidity, prevailing yields, issuer credit
+          events and applicable charges. This app only displays the live listing and does not place
+          bond orders.
         </Text>
       </View>
 
-      <PrimaryButton title="INVEST NOW" onPress={() => setStage('order')} />
+      <PrimaryButton title="REVIEW ORDER" onPress={() => setStage('order')} />
       <Text style={ds.disclaimer}>
         Indicative YTM is based on current market prices and may change with market conditions. Credit
-        ratings are opinions, not guarantees of repayment.
+        ratings are opinions, not guarantees of repayment. Bond data source: Groww public listings.
       </Text>
     </SAFE>
   );
@@ -775,17 +674,7 @@ const US_STOCKS: UsStock[] = [
   },
 ];
 
-const US_SECTORS = [
-  'All',
-  'Technology',
-  'Communication Services',
-  'Consumer Cyclical',
-  'Financials',
-  'Healthcare',
-  'Consumer Defensive',
-];
-
-const UsLogo = ({ stock, size = 40 }: { stock: UsStock; size?: number }) => (
+const UsLogo = ({ stock, size = 40 }: { stock: ContentUsSector; size?: number }) => (
   <View
     style={[
       wStyles.usLogo,
@@ -795,49 +684,65 @@ const UsLogo = ({ stock, size = 40 }: { stock: UsStock; size?: number }) => (
   </View>
 );
 
-const usChange = (s: UsStock) => s.price - s.price / (1 + s.changePct / 100);
-
 const UsStocksScreen = ({ navigation }: any) => {
   const [sector, setSector] = useState('All');
-  const list = sector === 'All' ? US_STOCKS : US_STOCKS.filter(s => s.sector === sector);
+  const { data, loading, error } = useContent(fetchUsStocks, []);
+  const stocks = data?.stocks || [];
+  const sectors = data?.sectors || ['All'];
+  const list = sector === 'All' ? stocks : stocks.filter(s => s.sector === sector);
 
   return (
     <SAFE navigation={navigation} title="US Stocks">
       <View style={wStyles.heroCard}>
         <View style={wStyles.rowBetween}>
           <View style={{ flex: 1 }}>
-            <Text style={wStyles.heroTitle}>Invest in US Stocks from $1</Text>
+            <Text style={wStyles.heroTitle}>Live US market movers</Text>
             <Text style={wStyles.heroSub}>
-              Own fractional shares of Apple, Microsoft, Nvidia and 5,000+ US-listed companies from
-              your Angel One account.
+              Trending US-listed stocks with live quotes, market cap, P/E and 52-week ranges from
+              Yahoo Finance.
             </Text>
           </View>
-          <Text style={{ fontSize: 34, marginLeft: 10 }}>🇺🇸</Text>
+          <AppIcon name="🇺🇸" style={{ fontSize: 29, marginLeft: 10 }} />
         </View>
         <View style={wStyles.heroStats}>
           <View style={wStyles.heroStat}>
-            <Text style={wStyles.heroStatValue}>$1</Text>
-            <Text style={wStyles.heroStatLabel}>Min. investment</Text>
+            <Text style={wStyles.heroStatValue}>{loading ? '…' : `${stocks.length}`}</Text>
+            <Text style={wStyles.heroStatLabel}>Live stocks</Text>
           </View>
           <View style={wStyles.heroStatDivider} />
           <View style={wStyles.heroStat}>
-            <Text style={wStyles.heroStatValue}>5,000+</Text>
-            <Text style={wStyles.heroStatLabel}>US stocks & ETFs</Text>
+            <Text style={wStyles.heroStatValue}>{sectors.length}</Text>
+            <Text style={wStyles.heroStatLabel}>Sectors covered</Text>
           </View>
           <View style={wStyles.heroStatDivider} />
           <View style={wStyles.heroStat}>
-            <Text style={wStyles.heroStatValue}>Fractional</Text>
-            <Text style={wStyles.heroStatLabel}>Own a slice</Text>
+            <Text style={wStyles.heroStatValue}>USD</Text>
+            <Text style={wStyles.heroStatLabel}>Quote currency</Text>
           </View>
         </View>
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
-        {US_SECTORS.map(s => (
+        {sectors.map(s => (
           <Chip key={s} label={s} active={sector === s} onPress={() => setSector(s)} />
         ))}
       </ScrollView>
 
+      {loading && <Text style={wStyles.cardSub}>Loading live US stock quotes…</Text>}
+      {error && !loading && (
+        <EmptyState
+          icon="🇺🇸"
+          title="US stock quotes unavailable"
+          subtitle="Live US quotes could not be loaded from Yahoo Finance right now."
+        />
+      )}
+      {!loading && !error && list.length === 0 && (
+        <EmptyState
+          icon="🇺🇸"
+          title="No live US stocks"
+          subtitle="The live feed returned no trending US stocks right now."
+        />
+      )}
       {list.map(s => (
         <TouchableOpacity
           key={s.symbol}
@@ -857,28 +762,27 @@ const UsStocksScreen = ({ navigation }: any) => {
               </View>
             </View>
             <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
-              <Text style={wStyles.usPrice}>${s.price.toFixed(2)}</Text>
-              <Text style={{ color: s.up ? colors.success : colors.error, fontSize: 12, fontWeight: '600' }}>
-                {s.up ? '+' : '-'}${usChange(s).toFixed(2)} ({s.up ? '+' : '-'}
-                {s.changePct.toFixed(2)}%)
+              <Text style={wStyles.usPrice}>{s.priceText}</Text>
+              <Text style={{ color: s.up ? colors.success : colors.error, fontSize: 10, fontWeight: '600' }}>
+                {s.change}
               </Text>
             </View>
           </View>
           <View style={wStyles.usMetaRow}>
             <Text style={wStyles.cardMeta}>Market cap {s.mcap}</Text>
             <Text style={wStyles.cardMeta}>P/E {s.pe}</Text>
-            <Text style={wStyles.cardLink}>Buy ›</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={wStyles.cardLink}>View</Text><AppIcon name="chevronRight" size={14} color={StyleSheet.flatten(wStyles.cardLink)?.color || colors.accent} /></View>
           </View>
         </TouchableOpacity>
       ))}
 
-      <Text style={ds.sectionTitle}>How to invest in US Stocks</Text>
+      <Text style={ds.sectionTitle}>About US stocks data</Text>
       <DetailCard style={{ paddingVertical: 14 }}>
         {[
-          'Fund your USD wallet — add money via UPI or net banking; INR is converted at live FX rates.',
-          'Pick a stock — browse by sector or search from 5,000+ US-listed companies and ETFs.',
-          'Buy fractional shares — start with as little as $1, no need to buy a full share.',
-          'Track in one place — US holdings appear in Portfolio → US Stocks, in ₹ and $.',
+          'Quotes, market cap, P/E, dividend yield and 52-week ranges are live Yahoo Finance data.',
+          'Sector and industry labels come from each company profile on Yahoo Finance.',
+          'US stocks trade in USD; INR conversion depends on live FX rates.',
+          'Order placement for US stocks is not enabled in this data-only build.',
         ].map((t, i) => (
           <View key={t} style={wStyles.stepRow}>
             <View style={wStyles.stepNum}>
@@ -888,61 +792,30 @@ const UsStocksScreen = ({ navigation }: any) => {
           </View>
         ))}
         <Text style={wStyles.payoutNote}>
-          US market hours: 9:30 PM – 4:00 AM IST (closed on US holidays). Orders placed when the US
-          market is closed are sent at the next market open.
+          US market hours: 9:30 PM – 4:00 AM IST (closed on US holidays). Prices shown are live or
+          delayed Yahoo Finance quotes.
         </Text>
       </DetailCard>
 
       <Text style={ds.disclaimer}>
-        Investments in US stocks are subject to foreign exchange risk and US market risk. Prices shown
-        are indicative and delayed. Fractional shares are held through a regulated US brokerage
-        partner.
+        Investments in US stocks are subject to foreign exchange risk and US market risk. Quotes are
+        indicative and may be delayed. This app shows live data only and does not place US orders.
       </Text>
     </SAFE>
   );
 };
 
 const UsStockDetailScreen = ({ navigation, route }: any) => {
-  const stock: UsStock = route?.params?.stock || US_STOCKS[0];
-  const [stage, setStage] = useState<'detail' | 'paid'>('detail');
-  const [amount, setAmount] = useState('500');
-  const USD_INR = 88.2;
+  const stock: ContentUsSector | undefined = route?.params?.stock;
 
-  const amt = Number(amount) || 0;
-  const shares = amt / stock.price;
-  const inr = amt * USD_INR;
-
-  if (stage === 'paid') {
+  if (!stock) {
     return (
-      <SAFE navigation={navigation} title="Order Placed">
-        <View style={wStyles.successWrap}>
-          <View style={wStyles.successIcon}>
-            <Text style={{ fontSize: 40 }}>✅</Text>
-          </View>
-          <Text style={wStyles.successTitle}>US stock order placed</Text>
-          <Text style={wStyles.successSub}>
-            {stock.name} shares will be credited to your US holdings after settlement.
-          </Text>
-        </View>
-        <DetailCard>
-          <DetailRow label="Stock" value={`${stock.name} (${stock.symbol})`} />
-          <DetailRow label="Order type" value="Market" />
-          <DetailRow label="Amount" value={`$${amt.toFixed(2)}`} />
-          <DetailRow label="Fractional shares" value={shares.toFixed(4)} valueColor={colors.success} />
-          <DetailRow label="FX rate" value={`₹${USD_INR.toFixed(2)} / USD`} />
-          <DetailRow label="Approx. debit" value={`₹${Math.round(inr).toLocaleString('en-IN')}`} />
-          <DetailRow label="Order ID" value="US0812260007042" />
-          <DetailRow label="Settlement" value="T+1 US trading day" last />
-        </DetailCard>
-        <Text style={ds.note}>
-          A small FX conversion markup may apply. Your order is executed at the next available US
-          market price.
-        </Text>
-        <PrimaryButton
-          title="VIEW PORTFOLIO"
-          onPress={() => navigation.navigate('Main', { screen: 'Portfolio' })}
+      <SAFE navigation={navigation} title="US Stock">
+        <EmptyState
+          icon="🇺🇸"
+          title="US stock details unavailable"
+          subtitle="Go back and select a live US stock from the list."
         />
-        <OutlineButton title="BUY MORE" onPress={() => setStage('detail')} />
       </SAFE>
     );
   }
@@ -953,12 +826,11 @@ const UsStockDetailScreen = ({ navigation, route }: any) => {
         <UsLogo stock={stock} size={52} />
         <Text style={wStyles.usHeroName}>{stock.name}</Text>
         <Text style={wStyles.cardSub}>
-          {stock.symbol} • {stock.sector} • NASDAQ
+          {stock.symbol} • {stock.sector} • {stock.industry}
         </Text>
-        <Text style={wStyles.usHeroPrice}>${stock.price.toFixed(2)}</Text>
-        <Text style={{ color: stock.up ? colors.success : colors.error, fontSize: 14, fontWeight: '600' }}>
-          {stock.up ? '+' : '-'}${usChange(stock).toFixed(2)} ({stock.up ? '+' : '-'}
-          {stock.changePct.toFixed(2)}%) today
+        <Text style={wStyles.usHeroPrice}>{stock.priceText}</Text>
+        <Text style={{ color: stock.up ? colors.success : colors.error, fontSize: 12, fontWeight: '600' }}>
+          {stock.change} today
         </Text>
       </View>
 
@@ -968,55 +840,26 @@ const UsStockDetailScreen = ({ navigation, route }: any) => {
         <DetailRow label="52-week low" value={stock.low52} />
         <DetailRow label="52-week high" value={stock.high52} />
         <DetailRow label="Dividend yield" value={stock.divYield} />
-        <DetailRow label="Exchange" value="NASDAQ • USD" last />
+        <DetailRow label="Sector" value={stock.sector} />
+        <DetailRow label="Industry" value={stock.industry} />
+        <DetailRow label="Quote currency" value={stock.currency} last />
       </DetailCard>
 
       <Text style={ds.sectionTitle}>About {stock.name}</Text>
       <Text style={[ds.intro, { marginBottom: 8 }]}>{stock.about}</Text>
 
-      <Text style={ds.sectionTitle}>Buy fractional shares</Text>
-      <DetailCard style={{ paddingVertical: 14 }}>
-        <Text style={wStyles.calcLabel}>Amount to invest (USD)</Text>
-        <View style={wStyles.usdInputBox}>
-          <Text style={wStyles.usdPrefix}>$</Text>
-          <TextInput
-            style={wStyles.usdInput}
-            value={amount}
-            onChangeText={setAmount}
-            keyboardType="numeric"
-            placeholder="0"
-            placeholderTextColor={colors.secondaryText}
-          />
-        </View>
-        <View style={wStyles.chipRow}>
-          {['100', '250', '500', '1000'].map(a => (
-            <Chip key={a} label={`$${a}`} active={amount === a} onPress={() => setAmount(a)} />
-          ))}
-        </View>
-        <DetailRow label="You get" value={`${shares > 0 ? shares.toFixed(4) : '0'} shares`} />
-        <DetailRow label="Live FX rate" value={`₹${USD_INR.toFixed(2)} / USD`} />
-        <DetailRow label="Brokerage" value="$0" />
-        <DetailRow
-          label="Approx. INR debit"
-          value={`₹${Math.round(inr).toLocaleString('en-IN')}`}
-          valueColor={colors.accent}
-          last
-        />
-      </DetailCard>
+      <View style={wStyles.sellAnyBox}>
+        <Text style={wStyles.sellAnyTitle}>Read-only live data</Text>
+        <Text style={wStyles.sellAnyText}>
+          This quote and company profile come from Yahoo Finance
+          {stock.source ? ` (${stock.source})` : ''}. Order placement for US stocks is not enabled in
+          this build, so no order can be submitted from here.
+        </Text>
+      </View>
 
-      <PrimaryButton
-        title={amt > 0 ? `BUY $${amt} OF ${stock.symbol}` : 'ENTER AMOUNT'}
-        onPress={() => {
-          if (amt < 1) {
-            Alert.alert('Minimum $1', 'Enter at least $1 to buy fractional shares.');
-            return;
-          }
-          if (amt > 25000) {
-            Alert.alert('Limit exceeded', 'Maximum order value for this demo is $25,000.');
-            return;
-          }
-          setStage('paid');
-        }}
+      <OutlineButton
+        title="VIEW CHART"
+        onPress={() => navigation.navigate('Chart', { symbol: stock.symbol })}
       />
       <Text style={ds.disclaimer}>
         Prices are indicative and may be delayed. US stocks carry market and currency risk. Fractional
@@ -1030,177 +873,24 @@ const UsStockDetailScreen = ({ navigation, route }: any) => {
 /*                            INVESTMENT BASKETS                              */
 /* -------------------------------------------------------------------------- */
 
-const ACTIVE_BASKETS = [
-  {
-    name: 'Top Gainers Basket',
-    theme: 'Momentum',
-    desc: 'Momentum stocks with strong volume and price strength.',
-    stocks: ['POLYCAB', 'TITAN', 'INFY', 'HCLTECH', 'LT'],
-    cagr: '24.1%',
-    min: '₹2,500',
-    icon: '🚀',
-    rebalance: 'Rebalanced monthly',
-  },
-  {
-    name: 'Defence Leaders',
-    theme: 'Sectoral',
-    desc: 'Order-book strong defence companies benefiting from indigenisation.',
-    stocks: ['BEL', 'HAL', 'DATAPATTNS', 'BEML'],
-    cagr: '31.4%',
-    min: '₹2,000',
-    icon: '🛡️',
-    rebalance: 'Rebalanced monthly',
-  },
-  {
-    name: 'EV & Mobility',
-    theme: 'Thematic',
-    desc: 'Companies driving the electric vehicle and mobility transition.',
-    stocks: ['TATAMOTORS', 'M&M', 'TVSMOTOR', 'BAJAJ-AUTO'],
-    cagr: '19.7%',
-    min: '₹2,000',
-    icon: '🔋',
-    rebalance: 'Rebalanced monthly',
-  },
-  {
-    name: 'Financial Services Pack',
-    theme: 'Sectoral',
-    desc: 'India’s leading private and public sector banks.',
-    stocks: ['HDFCBANK', 'ICICIBANK', 'SBIN', 'AXISBANK'],
-    cagr: '17.2%',
-    min: '₹1,200',
-    icon: '🏦',
-    rebalance: 'Rebalanced monthly',
-  },
-];
-
-const DISCONTINUED_BASKETS = [
-  'Chemicals Pack',
-  'Consumer Durables Pack',
-  'Dividend Pack',
-  'Nifty Next 50 Quality 10 Pack',
-  'Quality & Momentum Pack',
-  'Infra Pack',
-];
-
 const InvestmentBasketsScreen = ({ navigation }: any) => {
-  const [open, setOpen] = useState<string | null>(null);
-
   return (
     <SAFE navigation={navigation} title="Investment Baskets">
       <Text style={ds.intro}>
-        Readymade portfolios of stocks built around a theme, curated and rebalanced by Angel One
-        research. Invest in a whole basket with a single order.
+        Investment Baskets are curated stock portfolios offered as an Angel One advisory product.
+        Live basket constituents, weights and rebalance history are not provided by the public
+        market data feeds this app uses, so no basket data is shown here.
       </Text>
-
-      <View style={wStyles.basketStatRow}>
-        <View style={wStyles.basketStat}>
-          <Text style={wStyles.basketStatValue}>{ACTIVE_BASKETS.length}</Text>
-          <Text style={wStyles.statLabel}>Active baskets</Text>
-        </View>
-        <View style={wStyles.basketStat}>
-          <Text style={wStyles.basketStatValue}>1 order</Text>
-          <Text style={wStyles.statLabel}>To invest in a basket</Text>
-        </View>
-        <View style={wStyles.basketStat}>
-          <Text style={wStyles.basketStatValue}>Monthly</Text>
-          <Text style={wStyles.statLabel}>Rebalance review</Text>
-        </View>
-      </View>
-
-      <Text style={ds.sectionTitle}>Active baskets</Text>
-      {ACTIVE_BASKETS.map(b => {
-        const isOpen = open === b.name;
-        return (
-          <DetailCard key={b.name} style={{ paddingVertical: 14 }}>
-            <View style={wStyles.rowBetween}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                <Text style={{ fontSize: 26, marginRight: 12 }}>{b.icon}</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={wStyles.cardTitle}>{b.name}</Text>
-                  <Text style={wStyles.cardSub}>
-                    {b.theme} • {b.stocks.length} stocks • Min. {b.min}
-                  </Text>
-                </View>
-              </View>
-              <Pill label={`${b.cagr} CAGR`} tone="green" />
-            </View>
-            <Text style={wStyles.basketDesc}>{b.desc}</Text>
-
-            {isOpen && (
-              <View style={wStyles.basketDetail}>
-                <Text style={wStyles.basketDetailTitle}>Constituents</Text>
-                {b.stocks.map((s, i) => (
-                  <View key={s} style={wStyles.basketStockRow}>
-                    <Text style={wStyles.basketStockIndex}>{i + 1}</Text>
-                    <Text style={wStyles.basketStockName}>{s}</Text>
-                    <Text style={wStyles.cardSub}>NSE • 1 share</Text>
-                  </View>
-                ))}
-                <Text style={wStyles.payoutNote}>
-                  {b.rebalance}. Basket weights are indicative and may change with rebalancing.
-                </Text>
-              </View>
-            )}
-
-            <View style={{ flexDirection: 'row', marginTop: 12 }}>
-              <OutlineButton
-                title={isOpen ? 'HIDE STOCKS' : `VIEW ${b.stocks.length} STOCKS`}
-                style={{ flex: 1, marginRight: 8, marginTop: 0, marginBottom: 0 }}
-                onPress={() => setOpen(isOpen ? null : b.name)}
-              />
-              <PrimaryButton
-                title="INVEST"
-                style={{ flex: 1, marginLeft: 8, marginTop: 0, marginBottom: 0 }}
-                onPress={() => navigation.navigate('BasketOrders', { name: b.name, stocks: b.stocks })}
-              />
-            </View>
-          </DetailCard>
-        );
-      })}
-
-      <Text style={ds.sectionTitle}>Discontinued baskets</Text>
-      <Text style={[ds.note, { marginBottom: 10 }]}>
-        Angel One has discontinued active management of these 6 baskets from 31 December 2026 as
-        their themes achieved their intended objectives.
-      </Text>
-      <DetailCard style={{ paddingVertical: 4 }}>
-        {DISCONTINUED_BASKETS.map((name, i) => (
-          <View
-            key={name}
-            style={[wStyles.discontinuedRow, i === DISCONTINUED_BASKETS.length - 1 && { borderBottomWidth: 0 }]}>
-            <Text style={wStyles.basketStockName}>{name}</Text>
-            <Pill label="NO NEW REBALANCING" tone="grey" />
-          </View>
-        ))}
-      </DetailCard>
-      <View style={wStyles.sellAnyBox}>
-        <Text style={wStyles.sellAnyTitle}>What happens to existing holdings?</Text>
-        <Text style={wStyles.sellAnyText}>
-          Stocks already bought through these baskets remain in your portfolio and will not be sold
-          automatically. You can continue to hold them or sell them at your discretion. No further
-          additions, removals or rebalancing will be carried out.
-        </Text>
-      </View>
-
-      <Text style={ds.sectionTitle}>How Investment Baskets work</Text>
-      <DetailCard style={{ paddingVertical: 6 }}>
-        {[
-          'Pick a basket that matches your theme and risk appetite.',
-          'Invest a lump sum and all constituent stocks are bought in one go.',
-          'Angel One research reviews the basket periodically and rebalances weights.',
-          'You can exit individual stocks or the whole basket anytime from Portfolio.',
-        ].map(t => (
-          <View key={t} style={ds.bulletRow}>
-            <Text style={ds.bulletDot}>•</Text>
-            <Text style={ds.bulletText}>{t}</Text>
-          </View>
-        ))}
-      </DetailCard>
-
-      <Text style={ds.disclaimer}>
-        Investment Baskets are advisory portfolios, not guaranteed return products. Past performance
-        does not indicate future results. Read the basket factsheet before investing.
-      </Text>
+      <EmptyState
+        icon="🧺"
+        title="No live basket data"
+        subtitle="Curated basket portfolios are not available from the live public feeds. You can still browse live stock quotes and set up a watchlist."
+      >
+        <OutlineButton
+          title="BROWSE LIVE STOCKS"
+          onPress={() => navigation.navigate('Main', { screen: 'Watchlist' })}
+        />
+      </EmptyState>
     </SAFE>
   );
 };
@@ -1209,103 +899,93 @@ const InvestmentBasketsScreen = ({ navigation }: any) => {
 /*                            CURRENCY DERIVATIVES                            */
 /* -------------------------------------------------------------------------- */
 
-const CURRENCY_PAIRS = [
-  { pair: 'USDINR', name: 'US Dollar / Indian Rupee', ltp: 88.24, change: '+0.12 (+0.14%)', up: true, expiry: '29 Dec 2026', lot: '1,000 USD', margin: '₹3,530' },
-  { pair: 'EURINR', name: 'Euro / Indian Rupee', ltp: 96.48, change: '-0.18 (-0.19%)', up: false, expiry: '29 Dec 2026', lot: '1,000 EUR', margin: '₹3,860' },
-  { pair: 'GBPINR', name: 'British Pound / Indian Rupee', ltp: 112.36, change: '+0.26 (+0.23%)', up: true, expiry: '29 Dec 2026', lot: '1,000 GBP', margin: '₹4,495' },
-  { pair: 'JPYINR', name: 'Japanese Yen / Indian Rupee', ltp: 58.92, change: '+0.07 (+0.12%)', up: true, expiry: '29 Dec 2026', lot: '1,000 JPY', margin: '₹2,360' },
-];
+const CurrenciesScreen = ({ navigation }: any) => {
+  const { data, loading, error } = useContent(fetchCurrencies, []);
+  const pairs = data || [];
 
-const CurrenciesScreen = ({ navigation }: any) => (
-  <SAFE navigation={navigation} title="Currency Derivatives">
-    <View style={wStyles.heroCard}>
-      <View style={wStyles.rowBetween}>
-        <View style={{ flex: 1 }}>
-          <Text style={wStyles.heroTitle}>Trade Currencies on NSE</Text>
-          <Text style={wStyles.heroSub}>
-            Hedge forex risk or trade USDINR, EURINR, GBPINR and JPYINR futures & options with
-            leverage.
-          </Text>
-        </View>
-        <Text style={{ fontSize: 34, marginLeft: 10 }}>💱</Text>
-      </View>
-      <View style={wStyles.heroStats}>
-        <View style={wStyles.heroStat}>
-          <Text style={wStyles.heroStatValue}>4 pairs</Text>
-          <Text style={wStyles.heroStatLabel}>Futures & options</Text>
-        </View>
-        <View style={wStyles.heroStatDivider} />
-        <View style={wStyles.heroStat}>
-          <Text style={wStyles.heroStatValue}>₹20</Text>
-          <Text style={wStyles.heroStatLabel}>Flat brokerage / order</Text>
-        </View>
-        <View style={wStyles.heroStatDivider} />
-        <View style={wStyles.heroStat}>
-          <Text style={wStyles.heroStatValue}>9 AM – 5 PM</Text>
-          <Text style={wStyles.heroStatLabel}>Trading hours</Text>
-        </View>
-      </View>
-    </View>
-
-    {CURRENCY_PAIRS.map(c => (
-      <DetailCard key={c.pair} style={{ paddingVertical: 14 }}>
+  return (
+    <SAFE navigation={navigation} title="Currency Derivatives">
+      <View style={wStyles.heroCard}>
         <View style={wStyles.rowBetween}>
           <View style={{ flex: 1 }}>
-            <Text style={wStyles.cardTitle}>{c.pair}</Text>
-            <Text style={wStyles.cardSub}>
-              {c.name} • Expiry {c.expiry}
+            <Text style={wStyles.heroTitle}>Live currency quotes</Text>
+            <Text style={wStyles.heroSub}>
+              USDINR, EURINR, GBPINR and JPYINR exchange rates fetched live from Yahoo Finance.
             </Text>
           </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text style={[wStyles.usPrice, { color: c.up ? colors.success : colors.error }]}>
-              ₹{c.ltp.toFixed(2)}
-            </Text>
-            <Text style={wStyles.cardSub}>{c.change}</Text>
+          <AppIcon name="💱" style={{ fontSize: 29, marginLeft: 10 }} />
+        </View>
+        <View style={wStyles.heroStats}>
+          <View style={wStyles.heroStat}>
+            <Text style={wStyles.heroStatValue}>{loading ? '…' : `${pairs.length}`}</Text>
+            <Text style={wStyles.heroStatLabel}>Live pairs</Text>
+          </View>
+          <View style={wStyles.heroStatDivider} />
+          <View style={wStyles.heroStat}>
+            <Text style={wStyles.heroStatValue}>Yahoo FX</Text>
+            <Text style={wStyles.heroStatLabel}>Data source</Text>
+          </View>
+          <View style={wStyles.heroStatDivider} />
+          <View style={wStyles.heroStat}>
+            <Text style={wStyles.heroStatValue}>₹</Text>
+            <Text style={wStyles.heroStatLabel}>Quote currency (INR)</Text>
           </View>
         </View>
-        <View style={wStyles.usMetaRow}>
-          <Text style={wStyles.cardMeta}>Lot: {c.lot}</Text>
-          <Text style={wStyles.cardMeta}>Margin ≈ {c.margin}</Text>
-        </View>
-        <View style={{ flexDirection: 'row', marginTop: 12 }}>
-          <TouchableOpacity
-            style={[wStyles.curBtn, { backgroundColor: colors.success, marginRight: 8 }]}
-            onPress={() =>
-              navigation.navigate('OrderEntry', {
-                side: 'BUY',
-                symbol: c.pair,
-                price: `₹${c.ltp.toFixed(2)}`,
-                exchange: 'NSE • CURRENCY',
-              })
-            }>
-            <Text style={wStyles.curBtnText}>BUY</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[wStyles.curBtn, { backgroundColor: colors.error, marginLeft: 8 }]}
-            onPress={() =>
-              navigation.navigate('OrderEntry', {
-                side: 'SELL',
-                symbol: c.pair,
-                price: `₹${c.ltp.toFixed(2)}`,
-                exchange: 'NSE • CURRENCY',
-              })
-            }>
-            <Text style={wStyles.curBtnText}>SELL</Text>
-          </TouchableOpacity>
-        </View>
-      </DetailCard>
-    ))}
+      </View>
 
-    <Text style={ds.note}>
-      Currency derivatives are cash-settled in INR and are available on all days the currency market
-      is open. Lot sizes, margins and expiry dates shown are indicative.
-    </Text>
-    <Text style={ds.disclaimer}>
-      Currency trading involves leverage and can result in losses exceeding your initial margin.
-      Please read the risk disclosure documents carefully.
-    </Text>
-  </SAFE>
-);
+      {loading && <Text style={wStyles.cardSub}>Loading live currency quotes…</Text>}
+      {error && !loading && (
+        <EmptyState
+          icon="💱"
+          title="Currency quotes unavailable"
+          subtitle="Live currency quotes could not be loaded from Yahoo Finance right now."
+        />
+      )}
+      {!loading && !error && pairs.length === 0 && (
+        <EmptyState
+          icon="💱"
+          title="No live currency quotes"
+          subtitle="The live feed returned no currency pairs right now."
+        />
+      )}
+
+      {pairs.map(c => (
+        <DetailCard key={c.pair} style={{ paddingVertical: 14 }}>
+          <View style={wStyles.rowBetween}>
+            <View style={{ flex: 1 }}>
+              <Text style={wStyles.cardTitle}>{c.pair}</Text>
+              <Text style={wStyles.cardSub}>
+                {c.name}
+                {c.expiry && c.expiry !== '—' ? ` • Expiry ${c.expiry}` : ''}
+              </Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={[wStyles.usPrice, { color: c.up ? colors.success : colors.error }]}>
+                ₹{c.ltp.toFixed(2)}
+              </Text>
+              <Text style={wStyles.cardSub}>{c.change}</Text>
+            </View>
+          </View>
+          <View style={wStyles.usMetaRow}>
+            <Text style={wStyles.cardMeta}>Lot: {c.lot || '—'}</Text>
+            {!!c.margin && c.margin !== '—' && <Text style={wStyles.cardMeta}>Margin ≈ {c.margin}</Text>}
+            <Text style={wStyles.cardMeta}>Source: {c.source || 'Yahoo Finance'}</Text>
+          </View>
+        </DetailCard>
+      ))}
+
+      <Text style={ds.note}>
+        These are live spot FX quotes from Yahoo Finance. Expiry dates, margins and NSE currency
+        derivative contracts are not provided by this feed, and currency order placement is not
+        enabled in this read-only build.
+      </Text>
+      <Text style={ds.disclaimer}>
+        Currency trading involves leverage and can result in losses exceeding your initial margin.
+        Please read the risk disclosure documents carefully.
+      </Text>
+    </SAFE>
+  );
+};
 
 const wStyles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -1319,8 +999,8 @@ const wStyles = StyleSheet.create({
     padding: 16,
     marginBottom: 14,
   },
-  heroTitle: { color: colors.text, fontSize: 18, fontWeight: 'bold', marginBottom: 6 },
-  heroSub: { color: colors.secondaryText, fontSize: 12, lineHeight: 18 },
+  heroTitle: { color: colors.text, fontSize: 15, fontWeight: 'bold', marginBottom: 6 },
+  heroSub: { color: colors.secondaryText, fontSize: 10, lineHeight: 16 },
   heroStats: {
     flexDirection: 'row',
     marginTop: 14,
@@ -1330,7 +1010,7 @@ const wStyles = StyleSheet.create({
     alignItems: 'center',
   },
   heroStat: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
-  heroStatValue: { color: colors.text, fontSize: 12, fontWeight: 'bold', textAlign: 'center' },
+  heroStatValue: { color: colors.text, fontSize: 10, fontWeight: 'bold', textAlign: 'center' },
   heroStatLabel: { color: colors.secondaryText, fontSize: 10, marginTop: 3, textAlign: 'center' },
   heroStatDivider: { width: 1, height: 26, backgroundColor: '#2c3342' },
 
@@ -1351,11 +1031,11 @@ const wStyles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 10,
   },
-  bondLogoText: { color: '#8fb8ff', fontSize: 16, fontWeight: 'bold' },
-  cardTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  cardSub: { color: colors.secondaryText, fontSize: 11, marginTop: 3 },
-  cardMeta: { color: colors.secondaryText, fontSize: 11 },
-  cardLink: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  bondLogoText: { color: '#8fb8ff', fontSize: 14, fontWeight: 'bold' },
+  cardTitle: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  cardSub: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  cardMeta: { color: colors.secondaryText, fontSize: 10 },
+  cardLink: { color: colors.accent, fontSize: 10, fontWeight: '700' },
   cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1374,8 +1054,8 @@ const wStyles = StyleSheet.create({
     paddingVertical: 10,
   },
   statCell: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
-  statValue: { color: colors.success, fontSize: 16, fontWeight: 'bold' },
-  statValueLight: { color: colors.text, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  statValue: { color: colors.success, fontSize: 14, fontWeight: 'bold' },
+  statValueLight: { color: colors.text, fontSize: 10, fontWeight: '700', textAlign: 'center' },
   statLabel: { color: colors.secondaryText, fontSize: 10, marginTop: 4, textAlign: 'center' },
 
   bondHero: {
@@ -1386,12 +1066,12 @@ const wStyles = StyleSheet.create({
     padding: 16,
     marginBottom: 14,
   },
-  bondHeroName: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
+  bondHeroName: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
   bondHeroStats: { flexDirection: 'row', marginTop: 16, marginBottom: 14 },
-  bondYtm: { color: colors.success, fontSize: 22, fontWeight: 'bold' },
+  bondYtm: { color: colors.success, fontSize: 19, fontWeight: 'bold' },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap' },
 
-  calcLabel: { color: colors.secondaryText, fontSize: 12, marginBottom: 10 },
+  calcLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 10 },
   stepperRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1406,17 +1086,17 @@ const wStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepBtnText: { color: colors.text, fontSize: 22, fontWeight: 'bold', lineHeight: 26 },
+  stepBtnText: { color: colors.text, fontSize: 19, fontWeight: 'bold', lineHeight: 23 },
   stepValueBox: {
     minWidth: 110,
     alignItems: 'center',
     marginHorizontal: 18,
   },
-  stepValue: { color: colors.text, fontSize: 24, fontWeight: 'bold' },
-  stepUnitLabel: { color: colors.secondaryText, fontSize: 11, marginTop: 2 },
-  helperText: { color: colors.secondaryText, fontSize: 11, textAlign: 'center', marginBottom: 12 },
+  stepValue: { color: colors.text, fontSize: 20, fontWeight: 'bold' },
+  stepUnitLabel: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
+  helperText: { color: colors.secondaryText, fontSize: 10, textAlign: 'center', marginBottom: 12 },
   payoutToggle: { alignItems: 'center', paddingVertical: 14 },
-  payoutNote: { color: colors.secondaryText, fontSize: 11, lineHeight: 17, marginTop: 10 },
+  payoutNote: { color: colors.secondaryText, fontSize: 10, lineHeight: 15, marginTop: 10 },
 
   orderHead: {
     flexDirection: 'row',
@@ -1431,8 +1111,8 @@ const wStyles = StyleSheet.create({
     padding: 14,
     marginBottom: 14,
   },
-  sellAnyTitle: { color: colors.text, fontSize: 13, fontWeight: '700', marginBottom: 6 },
-  sellAnyText: { color: colors.secondaryText, fontSize: 12, lineHeight: 18 },
+  sellAnyTitle: { color: colors.text, fontSize: 11, fontWeight: '700', marginBottom: 6 },
+  sellAnyText: { color: colors.secondaryText, fontSize: 10, lineHeight: 16 },
 
   successWrap: { alignItems: 'center', paddingTop: 20, paddingBottom: 10, paddingHorizontal: 8 },
   successIcon: {
@@ -1444,12 +1124,12 @@ const wStyles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 18,
   },
-  successTitle: { color: colors.text, fontSize: 20, fontWeight: 'bold', textAlign: 'center', marginBottom: 8 },
-  successSub: { color: colors.secondaryText, fontSize: 13, textAlign: 'center', lineHeight: 20, marginBottom: 18 },
+  successTitle: { color: colors.text, fontSize: 17, fontWeight: 'bold', textAlign: 'center', marginBottom: 8 },
+  successSub: { color: colors.secondaryText, fontSize: 11, textAlign: 'center', lineHeight: 18, marginBottom: 18 },
 
   usLogo: { alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  usLogoText: { fontSize: 17, fontWeight: 'bold' },
-  usPrice: { color: colors.text, fontSize: 15, fontWeight: 'bold' },
+  usLogoText: { fontSize: 14, fontWeight: 'bold' },
+  usPrice: { color: colors.text, fontSize: 13, fontWeight: 'bold' },
   usMetaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1469,11 +1149,11 @@ const wStyles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 10,
   },
-  stepNumText: { color: colors.accent, fontSize: 11, fontWeight: 'bold' },
+  stepNumText: { color: colors.accent, fontSize: 10, fontWeight: 'bold' },
 
   usHero: { alignItems: 'center', paddingVertical: 12, marginBottom: 6 },
-  usHeroName: { color: colors.text, fontSize: 18, fontWeight: 'bold', marginTop: 10, textAlign: 'center' },
-  usHeroPrice: { color: colors.text, fontSize: 28, fontWeight: 'bold', marginTop: 12, marginBottom: 4 },
+  usHeroName: { color: colors.text, fontSize: 15, fontWeight: 'bold', marginTop: 10, textAlign: 'center' },
+  usHeroPrice: { color: colors.text, fontSize: 24, fontWeight: 'bold', marginTop: 12, marginBottom: 4 },
   usdInputBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1484,8 +1164,8 @@ const wStyles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 12,
   },
-  usdPrefix: { color: colors.secondaryText, fontSize: 20, fontWeight: 'bold', marginRight: 8 },
-  usdInput: { flex: 1, color: colors.text, fontSize: 22, fontWeight: 'bold', paddingVertical: 12 },
+  usdPrefix: { color: colors.secondaryText, fontSize: 17, fontWeight: 'bold', marginRight: 8 },
+  usdInput: { flex: 1, color: colors.text, fontSize: 19, fontWeight: 'bold', paddingVertical: 12 },
 
   basketStatRow: { flexDirection: 'row', marginBottom: 6 },
   basketStat: {
@@ -1499,15 +1179,15 @@ const wStyles = StyleSheet.create({
     marginRight: 8,
     alignItems: 'center',
   },
-  basketStatValue: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
-  basketDesc: { color: colors.secondaryText, fontSize: 12, lineHeight: 18, marginTop: 10 },
+  basketStatValue: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
+  basketDesc: { color: colors.secondaryText, fontSize: 10, lineHeight: 16, marginTop: 10 },
   basketDetail: {
     backgroundColor: '#141821',
     borderRadius: 10,
     padding: 12,
     marginTop: 12,
   },
-  basketDetailTitle: { color: colors.text, fontSize: 12, fontWeight: '700', marginBottom: 8 },
+  basketDetailTitle: { color: colors.text, fontSize: 10, fontWeight: '700', marginBottom: 8 },
   basketStockRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1515,8 +1195,8 @@ const wStyles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#20252f',
   },
-  basketStockIndex: { color: colors.secondaryText, fontSize: 11, width: 22 },
-  basketStockName: { color: colors.text, fontSize: 13, fontWeight: '600', flex: 1 },
+  basketStockIndex: { color: colors.secondaryText, fontSize: 10, width: 22 },
+  basketStockName: { color: colors.text, fontSize: 11, fontWeight: '600', flex: 1 },
   discontinuedRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1532,7 +1212,7 @@ const wStyles = StyleSheet.create({
     paddingVertical: 11,
     alignItems: 'center',
   },
-  curBtnText: { color: '#fff', fontSize: 13, fontWeight: 'bold' },
+  curBtnText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
 });
 
 export {
@@ -1542,6 +1222,4 @@ export {
   UsStockDetailScreen,
   InvestmentBasketsScreen,
   CurrenciesScreen,
-  BONDS,
-  US_STOCKS,
 };

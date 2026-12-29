@@ -1,36 +1,59 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, StatusBar } from 'react-native';
+import {
+  View,
+  TouchableOpacity,
+  StyleSheet,
+  StatusBar,
+  Alert,
+} from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
+import { useSession } from '../store/SessionContext';
 
-const BiometricsScreen =  ({ navigation }: any) => {
+const BiometricsScreen = ({ navigation }: any) => {
+  const { token } = useSession();
+
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={globalStyles.container}>
       <StatusBar barStyle="light-content" />
-      
+
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.navigate('Main')}>
-          <Text style={styles.close}>✕</Text>
+          <AppIcon name="x" size={20} color={colors.text} />
         </TouchableOpacity>
       </View>
 
-      <View style={styles.blueArea}>
-        <View style={styles.iconContainer}>
-          <Text style={styles.icon}>A</Text>
-        </View>
-      </View>
-
       <View style={styles.content}>
-        <View style={styles.illustration}>
-           <Text style={styles.illustrationIcon}>📱</Text>
+        <View style={styles.iconCircle}>
+          <AppIcon name="shieldCheck" size={38} color={colors.accent} />
         </View>
-        <Text style={styles.title}>Enable Biometrics & Phone Lock</Text>
+        <Text style={styles.title}>App permissions</Text>
         <Text style={styles.description}>
-          This step adds an extra layer of security to protect your account.
+          The app requests only the permissions it needs on this device. Biometric or phone-lock
+          unlock is not implemented in this build.
         </Text>
-        
-        <TouchableOpacity style={styles.enableButton} onPress={() => navigation.navigate('Permission')}>
-          <Text style={styles.enableButtonText}>ENABLE NOW</Text>
+
+        <TouchableOpacity
+          style={styles.enableButton}
+          onPress={() => {
+            if (!token) {
+              Alert.alert('Sign in required', 'Sign in with your Client ID first.');
+              navigation.navigate('ClientId');
+              return;
+            }
+            navigation.navigate('Permission');
+          }}>
+          <Text style={styles.enableButtonText}>CONTINUE TO PERMISSIONS</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.skipButton}
+          onPress={() => navigation.navigate('Main')}>
+          <Text style={styles.skipButtonText}>
+            {token ? 'CONTINUE TO APP' : 'LOGIN WITH CLIENT ID'}
+          </Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -38,78 +61,60 @@ const BiometricsScreen =  ({ navigation }: any) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.primary,
-  },
   header: {
     padding: 20,
-  },
-  close: {
-    color: colors.text,
-    fontSize: 24,
-  },
-  blueArea: {
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  iconContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: colors.text,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  icon: {
-    fontSize: 30,
-    fontWeight: 'bold',
-    color: colors.primary,
+    alignItems: 'flex-end',
   },
   content: {
     flex: 1,
-    backgroundColor: colors.background,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
     alignItems: 'center',
-  },
-  illustration: {
-    marginTop: 40,
-    marginBottom: 30,
-    width: 100,
-    height: 100,
-    backgroundColor: colors.card,
-    borderRadius: 20,
     justifyContent: 'center',
-    alignItems: 'center',
+    paddingHorizontal: 28,
   },
-  illustrationIcon: {
-    fontSize: 40,
+  iconCircle: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 24,
   },
   title: {
     color: colors.text,
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
-    marginBottom: 15,
+    marginBottom: 12,
+    textAlign: 'center',
   },
   description: {
     color: colors.secondaryText,
+    fontSize: 12,
+    lineHeight: 18,
     textAlign: 'center',
-    marginBottom: 40,
-    paddingHorizontal: 20,
+    marginBottom: 32,
   },
   enableButton: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.accent,
     width: '100%',
-    padding: 15,
+    paddingVertical: 15,
     borderRadius: 10,
     alignItems: 'center',
-    marginTop: 'auto',
+    marginBottom: 14,
   },
   enableButtonText: {
-    color: colors.text,
+    color: '#fff',
     fontWeight: 'bold',
+    fontSize: 13,
+  },
+  skipButton: {
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  skipButtonText: {
+    color: colors.accent,
+    fontWeight: '600',
+    fontSize: 12,
   },
 });
 

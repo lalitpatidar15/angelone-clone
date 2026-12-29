@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   ScrollView,
   TextInput,
@@ -12,6 +10,11 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
+import { fetchFunds, formatRupees } from '../api/account';
+import { useAccountData, useSession } from '../store/SessionContext';
 
 const ACCOUNT_REPORTS = [
   {
@@ -46,7 +49,16 @@ const ACCOUNT_REPORTS = [
   },
 ];
 
-const YourAccountSummary = ({ navigation }: any) => (
+const YourAccountSummary = ({ navigation }: any) => {
+  const { user } = useSession();
+  const { data: funds, loading: fundsLoading, error: fundsError } = useAccountData(fetchFunds, []);
+  const balanceText = fundsLoading
+    ? 'Loading…'
+    : fundsError || !funds
+    ? 'Unavailable'
+    : formatRupees(funds.funds_available);
+
+  return (
   <SafeAreaView style={globalStyles.container}>
     <StatusBar barStyle="light-content" />
     <ScrollView showsVerticalScrollIndicator={false}>
@@ -59,9 +71,14 @@ const YourAccountSummary = ({ navigation }: any) => (
         <View style={styles.balanceTopRow}>
           <View>
             <Text style={styles.balanceLabel}>Trading Balance</Text>
-            <Text style={styles.balanceValue}>₹0.00</Text>
+            <Text style={styles.balanceValue}>{balanceText}</Text>
+            {funds && !fundsError && (
+              <Text style={[styles.balanceLabel, { marginTop: 4 }]}>
+                Funds blocked: {formatRupees(funds.funds_used)}
+              </Text>
+            )}
           </View>
-          <Text style={styles.balanceChevron}>›</Text>
+          <AppIcon name="›" style={styles.balanceChevron} />
         </View>
         <View style={styles.balanceActions}>
           <TouchableOpacity
@@ -99,31 +116,31 @@ const YourAccountSummary = ({ navigation }: any) => (
         onPress={() => navigation.navigate('Profile')}>
         <View style={styles.profileLeft}>
           <View style={styles.profileIcon}>
-            <Text style={{ fontSize: 18 }}>👤</Text>
+            <AppIcon name="👤" style={{ fontSize: 15 }} />
           </View>
           <View>
-            <Text style={styles.profileName}>Ankit Patidar</Text>
-            <Text style={styles.profileId}>Client ID: A483704</Text>
+            <Text style={styles.profileName}>{user?.name || 'Not signed in'}</Text>
+            <Text style={styles.profileId}>Client ID: {user?.client_id || '—'}</Text>
           </View>
         </View>
-        <Text style={styles.arrowIcon}>›</Text>
+        <AppIcon name="›" style={styles.arrowIcon} />
       </TouchableOpacity>
 
       {/* Refer & Earn */}
       <View style={styles.referCard}>
         <View style={styles.referInfo}>
           <View style={styles.referIconCircle}>
-            <Text style={{ fontSize: 18 }}>🤝</Text>
+            <AppIcon name="🤝" style={{ fontSize: 15 }} />
           </View>
           <View>
-            <Text style={styles.referTitle}>Refer & Earn ₹2250</Text>
-            <Text style={styles.referSubtitle}>Get ₹750 for each referral</Text>
+            <Text style={styles.referTitle}>Refer & Earn</Text>
+            <Text style={styles.referSubtitle}>Invite friends to the app</Text>
           </View>
         </View>
         <TouchableOpacity
           style={styles.whatsappBtn}
           onPress={() => navigation.navigate('ReferAndEarn')}>
-          <Text style={styles.whatsappIcon}>💬</Text>
+          <AppIcon name="💬" style={styles.whatsappIcon} />
         </TouchableOpacity>
       </View>
 
@@ -140,12 +157,12 @@ const YourAccountSummary = ({ navigation }: any) => (
               idx === ACCOUNT_REPORTS.length - 1 && { borderBottomWidth: 0 },
             ]}
             onPress={() => navigation.navigate(item.route)}>
-            <Text style={styles.reportIcon}>{item.icon}</Text>
+            <AppIcon name={item.icon} style={styles.reportIcon} />
             <View style={{ flex: 1 }}>
               <Text style={styles.reportTitle}>{item.title}</Text>
               <Text style={styles.reportSubtitle}>{item.subtitle}</Text>
             </View>
-            <Text style={styles.reportChevron}>›</Text>
+            <AppIcon name="›" style={styles.reportChevron} />
           </TouchableOpacity>
         ))}
       </View>
@@ -161,20 +178,24 @@ const YourAccountSummary = ({ navigation }: any) => (
             <Text style={styles.feedbackBtnText}>Share Feedback</Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.feedbackEmoji}>👍</Text>
+        <AppIcon name="👍" style={styles.feedbackEmoji} />
       </View>
 
       <View style={{ height: 24 }} />
     </ScrollView>
   </SafeAreaView>
-);
+  );
+};
 
 const QuickLink = ({ title, subtitle, icon, onPress }: any) => (
   <TouchableOpacity style={styles.quickLinkCard} onPress={onPress}>
     <View style={styles.quickLinkIconCircle}>
-      <Text style={styles.quickLinkIcon}>{icon}</Text>
+      <AppIcon name={icon} style={styles.quickLinkIcon} />
     </View>
-    <Text style={styles.quickLinkTitle}>{title} ›</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <Text style={styles.quickLinkTitle}>{title}</Text>
+      <AppIcon name="chevronRight" size={13} color={colors.secondaryText} style={{ marginLeft: 2 }} />
+    </View>
     <Text style={styles.quickLinkSubtitle}>{subtitle}</Text>
   </TouchableOpacity>
 );
@@ -189,7 +210,7 @@ const AddFundsScreen = ({ navigation }: any) => {
       <StatusBar barStyle="light-content" />
       <View style={styles.subHeader}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.backArrow}>←</Text>
+          <AppIcon name="←" style={styles.backArrow} />
         </TouchableOpacity>
         <Text style={styles.subTitle}>Add Funds</Text>
       </View>
@@ -223,7 +244,7 @@ const AddFundsScreen = ({ navigation }: any) => {
                 marginBottom: 8,
               }}
               onPress={() => setAmount(q)}>
-              <Text style={{ color: amount === q ? colors.accent : colors.text, fontSize: 13 }}>
+              <Text style={{ color: amount === q ? colors.accent : colors.text, fontSize: 11 }}>
                 ₹{Number(q).toLocaleString('en-IN')}
               </Text>
             </TouchableOpacity>
@@ -246,7 +267,7 @@ const AddFundsScreen = ({ navigation }: any) => {
                 marginRight: m === 'UPI' ? 10 : 0,
               }}
               onPress={() => setMethod(m)}>
-              <Text style={{ color: method === m ? colors.accent : colors.text, fontWeight: '600', fontSize: 13 }}>
+              <Text style={{ color: method === m ? colors.accent : colors.text, fontWeight: '600', fontSize: 11 }}>
                 {m}
               </Text>
             </TouchableOpacity>
@@ -254,22 +275,17 @@ const AddFundsScreen = ({ navigation }: any) => {
         </View>
 
         <Text style={styles.subtitle}>
-          Transfer funds instantly via {method}. Funds are credited to your trading balance
-          immediately.
+          Add Funds requests are not submitted from the app in this build. Your trading balance is
+          managed by the administrator, so any funds credited from the admin panel appear here
+          automatically.
         </Text>
         <TouchableOpacity
           style={styles.button}
           onPress={() => {
-            const amt = Number(amount);
-            if (!amt || amt < 100) {
-              Alert.alert('Enter amount', 'Minimum amount to add is ₹100.');
-              return;
-            }
             Alert.alert(
-              'Add Funds',
-              `₹${amt.toLocaleString('en-IN')} will be added to your trading balance via ${method}.`,
+              'Not submitted',
+              'Self-service add funds is not enabled. Your balance changes when the administrator credits funds to your account.',
             );
-            setAmount('');
           }}>
           <Text style={styles.buttonText}>ADD FUNDS</Text>
         </TouchableOpacity>
@@ -280,12 +296,14 @@ const AddFundsScreen = ({ navigation }: any) => {
 
 const WithdrawScreen = ({ navigation }: any) => {
   const [amount, setAmount] = useState('');
+  const { data: funds, loading, error } = useAccountData(fetchFunds, []);
+  const availableText = loading ? 'Loading…' : error || !funds ? 'Unavailable' : formatRupees(funds.funds_available);
   return (
     <SafeAreaView style={globalStyles.container}>
       <StatusBar barStyle="light-content" />
       <View style={styles.subHeader}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.backArrow}>←</Text>
+          <AppIcon name="←" style={styles.backArrow} />
         </TouchableOpacity>
         <Text style={styles.subTitle}>Withdraw Funds</Text>
       </View>
@@ -305,19 +323,16 @@ const WithdrawScreen = ({ navigation }: any) => {
           </View>
         </View>
         <Text style={styles.subtitle}>
-          Available to withdraw: ₹0.00{'\n'}Withdrawals are processed to your primary bank account
-          (HDFC Bank ••••4521) within 24 hours.
+          Available to withdraw: {availableText}{'\n'}Withdrawals are not submitted from the app in
+          this build; your funds are managed centrally by the administrator.
         </Text>
         <TouchableOpacity
           style={styles.button}
           onPress={() => {
-            const amt = Number(amount);
-            if (!amt) {
-              Alert.alert('Enter amount', 'Enter an amount to withdraw.');
-              return;
-            }
-            Alert.alert('Withdraw', `Withdrawal of ₹${amt.toLocaleString('en-IN')} requested. It will be credited within 24 hours.`);
-            setAmount('');
+            Alert.alert(
+              'Not submitted',
+              'Self-service withdrawals are not enabled. Your balance is managed by the administrator.',
+            );
           }}>
           <Text style={styles.buttonText}>WITHDRAW</Text>
         </TouchableOpacity>
@@ -328,13 +343,13 @@ const WithdrawScreen = ({ navigation }: any) => {
 
 const styles = StyleSheet.create({
   header: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
-  title: { color: colors.text, fontSize: 24, fontWeight: 'bold' },
+  title: { color: colors.text, fontSize: 20, fontWeight: 'bold' },
 
   balanceCard: { backgroundColor: '#181b24', marginHorizontal: 10, marginBottom: 10, padding: 16, borderRadius: 14 },
   balanceTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },
-  balanceLabel: { color: colors.secondaryText, fontSize: 13, marginBottom: 6 },
-  balanceValue: { color: colors.text, fontSize: 30, fontWeight: 'bold' },
-  balanceChevron: { color: colors.accent, fontSize: 24 },
+  balanceLabel: { color: colors.secondaryText, fontSize: 11, marginBottom: 6 },
+  balanceValue: { color: colors.text, fontSize: 26, fontWeight: 'bold' },
+  balanceChevron: { color: colors.accent, fontSize: 20 },
   balanceActions: { flexDirection: 'row', justifyContent: 'space-between' },
   withdrawBtn: {
     flex: 0.48,
@@ -344,7 +359,7 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
     alignItems: 'center',
   },
-  withdrawText: { color: colors.accent, fontWeight: 'bold', fontSize: 13 },
+  withdrawText: { color: colors.accent, fontWeight: 'bold', fontSize: 11 },
   addFundsBtn: {
     flex: 0.48,
     paddingVertical: 14,
@@ -352,7 +367,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
     alignItems: 'center',
   },
-  addFundsText: { color: colors.text, fontWeight: 'bold', fontSize: 13 },
+  addFundsText: { color: colors.text, fontWeight: 'bold', fontSize: 11 },
 
   quickLinks: { flexDirection: 'row', paddingHorizontal: 10, marginBottom: 10 },
   quickLinkCard: { flex: 1, backgroundColor: '#181b24', marginHorizontal: 6, padding: 14, borderRadius: 12 },
@@ -365,9 +380,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 14,
   },
-  quickLinkIcon: { fontSize: 17 },
-  quickLinkTitle: { color: colors.accent, fontSize: 12, fontWeight: 'bold', marginBottom: 8 },
-  quickLinkSubtitle: { color: colors.secondaryText, fontSize: 12, lineHeight: 17 },
+  quickLinkIcon: { fontSize: 14 },
+  quickLinkTitle: { color: colors.accent, fontSize: 10, fontWeight: 'bold', marginBottom: 8 },
+  quickLinkSubtitle: { color: colors.secondaryText, fontSize: 10, lineHeight: 15 },
 
   profileSummary: {
     flexDirection: 'row',
@@ -388,9 +403,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 14,
   },
-  profileName: { color: colors.text, fontSize: 17, fontWeight: 'bold' },
-  profileId: { color: colors.secondaryText, fontSize: 12, marginTop: 3 },
-  arrowIcon: { color: colors.accent, fontSize: 22 },
+  profileName: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  profileId: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  arrowIcon: { color: colors.accent, fontSize: 19 },
 
   referCard: {
     flexDirection: 'row',
@@ -411,8 +426,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 14,
   },
-  referTitle: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
-  referSubtitle: { color: colors.secondaryText, fontSize: 12, marginTop: 2 },
+  referTitle: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  referSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
   whatsappBtn: {
     width: 42,
     height: 42,
@@ -421,11 +436,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  whatsappIcon: { fontSize: 20 },
+  whatsappIcon: { fontSize: 17 },
 
   reportsSection: { backgroundColor: '#181b24', marginHorizontal: 10, borderRadius: 14, padding: 16, marginBottom: 12 },
-  reportsTitle: { color: colors.text, fontSize: 17, fontWeight: 'bold' },
-  reportsSubtitle: { color: colors.secondaryText, fontSize: 13, marginTop: 4, marginBottom: 8 },
+  reportsTitle: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  reportsSubtitle: { color: colors.secondaryText, fontSize: 11, marginTop: 4, marginBottom: 8 },
   reportRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -433,10 +448,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#232833',
   },
-  reportIcon: { fontSize: 20, marginRight: 14, width: 26, textAlign: 'center' },
-  reportTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
-  reportSubtitle: { color: colors.secondaryText, fontSize: 12, marginTop: 3 },
-  reportChevron: { color: colors.secondaryText, fontSize: 20, marginLeft: 8 },
+  reportIcon: { fontSize: 17, marginRight: 14, width: 26, textAlign: 'center' },
+  reportTitle: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  reportSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  reportChevron: { color: colors.secondaryText, fontSize: 17, marginLeft: 8 },
 
   feedbackBanner: {
     flexDirection: 'row',
@@ -446,8 +461,8 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 16,
   },
-  feedbackTitle: { color: colors.text, fontSize: 16, fontWeight: 'bold', marginBottom: 6 },
-  feedbackText: { color: '#c9c8e8', fontSize: 12, lineHeight: 17, marginBottom: 12 },
+  feedbackTitle: { color: colors.text, fontSize: 14, fontWeight: 'bold', marginBottom: 6 },
+  feedbackText: { color: '#c9c8e8', fontSize: 10, lineHeight: 15, marginBottom: 12 },
   feedbackBtn: {
     alignSelf: 'flex-start',
     backgroundColor: colors.accent,
@@ -455,17 +470,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 9,
   },
-  feedbackBtnText: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
-  feedbackEmoji: { fontSize: 40, marginLeft: 10 },
+  feedbackBtnText: { color: colors.text, fontSize: 10, fontWeight: 'bold' },
+  feedbackEmoji: { fontSize: 34, marginLeft: 10 },
 
   subHeader: { paddingHorizontal: 16, paddingVertical: 16, flexDirection: 'row', alignItems: 'center' },
-  backArrow: { color: colors.text, fontSize: 24, marginRight: 16 },
-  subTitle: { color: colors.text, fontSize: 20, fontWeight: 'bold' },
+  backArrow: { color: colors.text, fontSize: 20, marginRight: 16 },
+  subTitle: { color: colors.text, fontSize: 17, fontWeight: 'bold' },
   paddingContainer: { padding: 20 },
-  subtitle: { color: colors.secondaryText, marginBottom: 20, fontSize: 13 },
+  subtitle: { color: colors.secondaryText, marginBottom: 20, fontSize: 11 },
   inputContainer: { backgroundColor: colors.card, padding: 20, borderRadius: 10, marginBottom: 20 },
   label: { color: colors.secondaryText, marginBottom: 10 },
-  input: { color: colors.text, fontSize: 24 },
+  input: { color: colors.text, fontSize: 20 },
   button: { backgroundColor: colors.primary, padding: 15, borderRadius: 10, alignItems: 'center' },
   buttonText: { color: colors.text, fontWeight: 'bold' },
 });

@@ -1,10 +1,8 @@
 import React from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   ScrollView,
 } from 'react-native';
@@ -12,6 +10,9 @@ import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
 import { useMarketData } from '../store/MarketDataContext';
 import { formatNumber, formatSigned, formatSignedPct } from '../api/market';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
 
 const StockDetailScreen = ({ navigation, route }: any) => {
   const params = route?.params || {};
@@ -36,7 +37,7 @@ const StockDetailScreen = ({ navigation, route }: any) => {
         {/* Stock header */}
         <View style={styles.header}>
           <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-            <Text style={styles.backArrow}>←</Text>
+            <AppIcon name="←" style={styles.backArrow} />
           </TouchableOpacity>
           <View style={styles.stockInfo}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -45,16 +46,14 @@ const StockDetailScreen = ({ navigation, route }: any) => {
               </Text>
               {live && (
                 <View style={styles.liveBadge}>
-                  <Text style={styles.liveBadgeText}>● LIVE</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}><AppIcon name="dot" size={7} color={StyleSheet.flatten(styles.liveBadgeText)?.color || colors.accent} style={{ marginRight: 4 }} /><Text style={styles.liveBadgeText}>LIVE</Text></View>
                 </View>
               )}
             </View>
             <Text style={styles.stockSubtitle}>{exchange}</Text>
           </View>
           <View style={styles.priceInfo}>
-            <Text style={[styles.price, { color: up ? '#2fd6a3' : '#f0564a' }]}>
-              {price} {up ? '▲' : '▼'}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={[styles.price, { color: up ? '#2fd6a3' : '#f0564a' }]}>{price}</Text><AppIcon name={up ? 'arrowUp' : 'arrowDown'} size={11} color={up ? colors.success : colors.error} style={{ marginLeft: 3 }} /></View>
             <Text style={styles.priceChange}>{change}</Text>
           </View>
         </View>
@@ -93,12 +92,15 @@ const StockDetailScreen = ({ navigation, route }: any) => {
         {/* Quick links */}
         <View style={styles.actionLinks}>
           <TouchableOpacity style={styles.starBtn}>
-            <Text style={styles.starIcon}>☆</Text>
+            <AppIcon name="☆" style={styles.starIcon} />
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.actionLink}
             onPress={() => navigation.navigate('OptionChain', { symbol })}>
-            <Text style={styles.actionLinkText}>🔗  Option Chain</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <AppIcon name="link" size={14} color={colors.accent} style={{ marginRight: 5 }} />
+              <Text style={styles.actionLinkText}>Option Chain</Text>
+            </View>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.actionLink}
@@ -109,7 +111,10 @@ const StockDetailScreen = ({ navigation, route }: any) => {
                 price: livePriceParam,
               })
             }>
-            <Text style={styles.actionLinkText}>📊  Charts</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <AppIcon name="charts" size={14} color={colors.accent} style={{ marginRight: 5 }} />
+              <Text style={styles.actionLinkText}>Charts</Text>
+            </View>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -161,9 +166,9 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
   },
   backBtn: { paddingRight: 10, paddingTop: 2 },
-  backArrow: { color: colors.text, fontSize: 22 },
+  backArrow: { color: colors.text, fontSize: 19 },
   stockInfo: { flex: 1 },
-  stockName: { color: colors.text, fontSize: 20, fontWeight: 'bold', flexShrink: 1 },
+  stockName: { color: colors.text, fontSize: 17, fontWeight: 'bold', flexShrink: 1 },
   liveBadge: {
     backgroundColor: '#14342c',
     borderRadius: 8,
@@ -171,11 +176,11 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     marginLeft: 8,
   },
-  liveBadgeText: { color: '#4fd1c5', fontSize: 9, fontWeight: 'bold' },
-  stockSubtitle: { color: colors.secondaryText, fontSize: 12, marginTop: 6 },
+  liveBadgeText: { color: '#4fd1c5', fontSize: 10, fontWeight: 'bold' },
+  stockSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 6 },
   priceInfo: { alignItems: 'flex-end', marginLeft: 8 },
-  price: { fontSize: 20, fontWeight: 'bold' },
-  priceChange: { color: colors.secondaryText, fontSize: 13, marginTop: 6 },
+  price: { fontSize: 17, fontWeight: 'bold' },
+  priceChange: { color: colors.secondaryText, fontSize: 11, marginTop: 6 },
 
   statsGrid: {
     flexDirection: 'row',
@@ -188,8 +193,8 @@ const styles = StyleSheet.create({
     borderColor: '#252b37',
   },
   statItem: { flex: 1, alignItems: 'center' },
-  statLabel: { color: colors.secondaryText, fontSize: 12, marginBottom: 6 },
-  statValue: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  statLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 6 },
+  statValue: { color: colors.text, fontSize: 12, fontWeight: '600' },
 
   depthContainer: {
     marginHorizontal: 16,
@@ -208,16 +213,16 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#252b37',
   },
-  depthLabel: { flex: 1, color: colors.secondaryText, fontSize: 12, textAlign: 'center' },
+  depthLabel: { flex: 1, color: colors.secondaryText, fontSize: 10, textAlign: 'center' },
   depthRow: { flexDirection: 'row', paddingVertical: 11 },
-  depthValue: { flex: 1, color: colors.text, fontSize: 13, textAlign: 'center' },
+  depthValue: { flex: 1, color: colors.text, fontSize: 11, textAlign: 'center' },
   depthFooter: {
     flexDirection: 'row',
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: '#252b37',
   },
-  depthTotalLabel: { flex: 1, color: colors.secondaryText, fontSize: 13, textAlign: 'center' },
+  depthTotalLabel: { flex: 1, color: colors.secondaryText, fontSize: 11, textAlign: 'center' },
 
   actionLinks: {
     flexDirection: 'row',
@@ -235,7 +240,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 10,
   },
-  starIcon: { color: '#f0b429', fontSize: 22 },
+  starIcon: { color: '#f0b429', fontSize: 19 },
   actionLink: {
     flex: 1,
     height: 46,
@@ -245,7 +250,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginLeft: 10,
   },
-  actionLinkText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  actionLinkText: { color: colors.accent, fontSize: 11, fontWeight: '600' },
 
   footer: {
     flexDirection: 'row',
@@ -256,7 +261,7 @@ const styles = StyleSheet.create({
   btn: { flex: 1, paddingVertical: 16, borderRadius: 10, alignItems: 'center' },
   buyBtn: { backgroundColor: '#1fa78a', marginRight: 8 },
   sellBtn: { backgroundColor: '#f0564a', marginLeft: 8 },
-  btnText: { color: '#fff', fontSize: 15, fontWeight: 'bold' },
+  btnText: { color: '#fff', fontSize: 13, fontWeight: 'bold' },
 });
 
 export { StockDetailScreen };

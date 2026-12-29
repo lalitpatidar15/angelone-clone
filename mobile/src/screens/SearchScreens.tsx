@@ -1,10 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   ScrollView,
   TextInput,
@@ -19,9 +17,12 @@ import {
   Chip,
   detailStyles as ds,
 } from '../components/DetailUI';
-import { MUTUAL_FUNDS } from '../constants/data';
-import { BONDS, US_STOCKS } from './WealthScreens';
+import { fetchBonds, fetchMutualFunds, fetchUsStocks } from '../api/content';
+import { useContent } from '../store/useContent';
 import { useStockLists, useIndexList } from '../store/useStockLists';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
 
 /* -------------------------------------------------------------------------- */
 /*                                  SEARCH                                    */
@@ -53,18 +54,31 @@ const SearchScreen = ({ navigation, route }: any) => {
 
   const q = query.trim().toLowerCase();
 
+  const { data: fundData } = useContent(
+    () => fetchMutualFunds(q, 6),
+    [q],
+  );
+  const { data: usData } = useContent(
+    () => (q ? fetchUsStocks() : Promise.resolve({ stocks: [], sectors: [] })),
+    [q],
+  );
+  const { data: bondData } = useContent(
+    () => (q ? fetchBonds() : Promise.resolve([])),
+    [q],
+  );
+
   const results = useMemo(() => {
-    const match = (s: string) => s.toLowerCase().includes(q);
+    const match = (s: string) => String(s || '').toLowerCase().includes(q);
     const stocks = q
       ? ALL_STOCKS.filter((s: any) => match(s.symbol) || match(s.exchange))
       : ALL_STOCKS.slice(0, 6);
     const etfs = q ? ALL_ETFS.filter((s: any) => match(s.symbol)) : ALL_ETFS.slice(0, 3);
-    const funds = q ? MUTUAL_FUNDS.filter((f: any) => match(f.name) || match(f.category)) : MUTUAL_FUNDS.slice(0, 3);
+    const funds = fundData || [];
     const indices = q ? indexList.filter((i: any) => match(i.name)) : indexList;
-    const us = q ? US_STOCKS.filter((s: any) => match(s.symbol) || match(s.name) || match(s.sector)) : [];
-    const bonds = q ? BONDS.filter((b: any) => match(b.name) || match(b.issuer) || match(b.rating)) : [];
+    const us = q ? (usData?.stocks || []).filter((s: any) => match(s.symbol) || match(s.name) || match(s.sector)) : [];
+    const bonds = q ? (bondData || []).filter((b: any) => match(b.name) || match(b.issuer) || match(b.rating)) : [];
     return { stocks, etfs, funds, indices, us, bonds };
-  }, [q, ALL_STOCKS, ALL_ETFS, indexList]);
+  }, [q, ALL_STOCKS, ALL_ETFS, indexList, fundData, usData, bondData]);
 
   const showStocks = filter === 'All' || filter === 'Stocks';
   const showEtfs = filter === 'All' || filter === 'ETFs';
@@ -86,10 +100,10 @@ const SearchScreen = ({ navigation, route }: any) => {
 
       <View style={styles.searchHeader}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <Text style={styles.backArrow}>←</Text>
+          <AppIcon name="←" style={styles.backArrow} />
         </TouchableOpacity>
         <View style={styles.searchBox}>
-          <Text style={styles.searchIcon}>🔍</Text>
+          <AppIcon name="🔍" style={styles.searchIcon} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search for Niftybees, ITBEES"
@@ -101,7 +115,7 @@ const SearchScreen = ({ navigation, route }: any) => {
           />
           {!!query && (
             <TouchableOpacity onPress={() => setQuery('')}>
-              <Text style={styles.clearText}>✕</Text>
+              <AppIcon name="✕" style={styles.clearText} />
             </TouchableOpacity>
           )}
         </View>
@@ -133,7 +147,7 @@ const SearchScreen = ({ navigation, route }: any) => {
                   style={styles.exploreCard}
                   activeOpacity={0.85}
                   onPress={() => navigation.navigate(l.route)}>
-                  <Text style={{ fontSize: 20, marginBottom: 6 }}>{l.icon}</Text>
+                  <AppIcon name={l.icon} style={{ fontSize: 17, marginBottom: 6 }} />
                   <Text style={styles.exploreLabel}>{l.label}</Text>
                 </TouchableOpacity>
               ))}
@@ -150,14 +164,14 @@ const SearchScreen = ({ navigation, route }: any) => {
                 style={styles.resultRow}
                 onPress={() => navigation.navigate('UsStockDetail', { stock: s })}>
                 <View style={styles.resultIcon}>
-                  <Text style={{ fontSize: 15 }}>🇺🇸</Text>
+                  <AppIcon name="🇺🇸" style={{ fontSize: 13 }} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.resultTitle}>{s.symbol}</Text>
                   <Text style={styles.resultSub} numberOfLines={1}>{s.name} • {s.sector}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.resultPrice}>${s.price.toFixed(2)}</Text>
+                  <Text style={styles.resultPrice}>{s.priceText}</Text>
                   <Text style={[styles.resultSub, { color: s.up ? colors.success : colors.error }]}>
                     {s.up ? '+' : '-'}{s.changePct.toFixed(2)}%
                   </Text>
@@ -176,7 +190,7 @@ const SearchScreen = ({ navigation, route }: any) => {
                 style={styles.resultRow}
                 onPress={() => navigation.navigate('BondDetail', { bond: b })}>
                 <View style={styles.resultIcon}>
-                  <Text style={{ fontSize: 15 }}>🏦</Text>
+                  <AppIcon name="🏦" style={{ fontSize: 13 }} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.resultTitle} numberOfLines={1}>{b.name}</Text>
@@ -200,7 +214,7 @@ const SearchScreen = ({ navigation, route }: any) => {
                 style={styles.resultRow}
                 onPress={() => navigation.navigate('Chart')}>
                 <View style={styles.resultIcon}>
-                  <Text style={{ fontSize: 15 }}>📈</Text>
+                  <AppIcon name="📈" style={{ fontSize: 13 }} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.resultTitle}>{idx.name}</Text>
@@ -232,7 +246,7 @@ const SearchScreen = ({ navigation, route }: any) => {
                   })
                 }>
                 <View style={styles.resultIcon}>
-                  <Text style={{ fontSize: 15 }}>🏢</Text>
+                  <AppIcon name="🏢" style={{ fontSize: 13 }} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.resultTitle}>{s.symbol}</Text>
@@ -264,7 +278,7 @@ const SearchScreen = ({ navigation, route }: any) => {
                   })
                 }>
                 <View style={styles.resultIcon}>
-                  <Text style={{ fontSize: 15 }}>📦</Text>
+                  <AppIcon name="📦" style={{ fontSize: 13 }} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.resultTitle}>{s.symbol}</Text>
@@ -284,10 +298,11 @@ const SearchScreen = ({ navigation, route }: any) => {
             <Text style={styles.sectionLabel}>Mutual Funds</Text>
             {results.funds.map((f: any) => (
               <TouchableOpacity
-                key={f.name}
+                key={f.code ?? f.name}
                 style={styles.resultRow}
                 onPress={() =>
                   navigation.navigate('MutualFundDetail', {
+                    code: f.code,
                     name: f.name,
                     category: f.category,
                     minSip: f.minSip,
@@ -296,15 +311,15 @@ const SearchScreen = ({ navigation, route }: any) => {
                   })
                 }>
                 <View style={styles.resultIcon}>
-                  <Text style={{ fontSize: 15 }}>🪴</Text>
+                  <AppIcon name="🪴" style={{ fontSize: 13 }} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.resultTitle} numberOfLines={1}>{f.name}</Text>
-                  <Text style={styles.resultSub}>{f.category} • Min. SIP {f.minSip}</Text>
+                  <Text style={styles.resultSub}>{f.category} • NAV {f.navText}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[styles.resultPrice, { color: colors.success }]}>{f.returns}</Text>
-                  <Text style={styles.resultSub}>per year</Text>
+                  <Text style={[styles.resultPrice, { color: colors.success }]}>{f.returnsText?.y3 ?? '—'}</Text>
+                  <Text style={styles.resultSub}>3Y return</Text>
                 </View>
               </TouchableOpacity>
             ))}
@@ -364,7 +379,7 @@ const AddWatchlistScreen = ({ navigation }: any) => {
               style={styles.pickRow}
               onPress={() => toggle(s.symbol)}>
               <View style={[styles.checkbox, on && styles.checkboxOn]}>
-                <Text style={styles.checkboxTick}>{on ? '✓' : ''}</Text>
+                {on ? <AppIcon name="check" size={12} color={colors.accent} /> : null}
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.resultTitle}>{s.symbol}</Text>
@@ -398,7 +413,7 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   backBtn: { paddingHorizontal: 6, paddingVertical: 4 },
-  backArrow: { color: colors.text, fontSize: 24 },
+  backArrow: { color: colors.text, fontSize: 20 },
   searchBox: {
     flex: 1,
     flexDirection: 'row',
@@ -411,13 +426,13 @@ const styles = StyleSheet.create({
     height: 46,
     marginLeft: 6,
   },
-  searchIcon: { fontSize: 14, marginRight: 8 },
-  searchInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: 0 },
-  clearText: { color: colors.secondaryText, fontSize: 15, paddingHorizontal: 6 },
+  searchIcon: { fontSize: 12, marginRight: 8 },
+  searchInput: { flex: 1, color: colors.text, fontSize: 12, paddingVertical: 0 },
+  clearText: { color: colors.secondaryText, fontSize: 13, paddingHorizontal: 6 },
   filterRow: { flexGrow: 0, paddingVertical: 4, marginBottom: 4 },
   sectionLabel: {
     color: colors.text,
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: 'bold',
     marginTop: 12,
     marginBottom: 8,
@@ -433,7 +448,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     backgroundColor: '#1b1f28',
   },
-  trendingChipText: { color: colors.text, fontSize: 12 },
+  trendingChipText: { color: colors.text, fontSize: 10 },
   exploreGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -450,7 +465,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     marginBottom: 10,
   },
-  exploreLabel: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  exploreLabel: { color: colors.text, fontSize: 10, fontWeight: '600' },
   resultRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -469,11 +484,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
-  resultTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  resultSub: { color: colors.secondaryText, fontSize: 11, marginTop: 3 },
-  resultPrice: { fontSize: 14, fontWeight: '700' },
+  resultTitle: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  resultSub: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  resultPrice: { fontSize: 12, fontWeight: '700' },
 
-  fieldLabel: { color: colors.text, fontSize: 13, fontWeight: '600', marginBottom: 8, marginTop: 6 },
+  fieldLabel: { color: colors.text, fontSize: 11, fontWeight: '600', marginBottom: 8, marginTop: 6 },
   nameInput: {
     backgroundColor: '#1b1f28',
     borderRadius: 10,
@@ -482,11 +497,11 @@ const styles = StyleSheet.create({
     color: colors.text,
     paddingHorizontal: 16,
     paddingVertical: 13,
-    fontSize: 15,
+    fontSize: 13,
     marginBottom: 18,
   },
   pickHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  pickCount: { color: colors.accent, fontSize: 12, fontWeight: '600' },
+  pickCount: { color: colors.accent, fontSize: 10, fontWeight: '600' },
   pickRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -505,7 +520,7 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   checkboxOn: { borderColor: colors.accent, backgroundColor: '#1d2540' },
-  checkboxTick: { color: colors.accent, fontSize: 13, fontWeight: 'bold' },
+  checkboxTick: { color: colors.accent, fontSize: 11, fontWeight: 'bold' },
 });
 
 export { SearchScreen, AddWatchlistScreen };

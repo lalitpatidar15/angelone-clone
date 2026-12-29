@@ -1,26 +1,33 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  SafeAreaView,
   StatusBar,
   ScrollView,
   useWindowDimensions,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
+import Svg, { Line as SvgLine, Path as SvgPath, Rect as SvgRect } from 'react-native-svg';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
 import { Pill } from '../components/DetailUI';
 import { useMarketData } from '../store/MarketDataContext';
+import { useSession, useAccountData } from '../store/SessionContext';
+import { fetchFunds, formatRupees, placeOrderRequest } from '../api/account';
 import {
+  canonicalSymbol,
   fetchLiveCandles,
   fetchLiveOptionChain,
   LiveCandle,
   LiveOptionChain,
   LiveOptionChainRow,
 } from '../api/market';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
 
 /* -------------------------------------------------------------------------- */
 /*                            SHARED CHART HELPERS                            */
@@ -43,13 +50,6 @@ const CHART_H = 224;
 const CHART_COUNT = 60;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const RANGE_DAYS: Record<string, number> = { '1D': 1, '1W': 7, '1M': 30, '3M': 90, '1Y': 365, ALL: 1825 };
-const INDEX_PRICES: Record<string, number> = {
-  NIFTY: 26041.1,
-  BANKNIFTY: 63240.5,
-  SENSEX: 85020.4,
-  FINNIFTY: 27210.6,
-};
-
 interface Candle {
   o: number;
   h: number;
@@ -57,23 +57,6 @@ interface Candle {
   c: number;
   v: number;
 }
-
-const hashStr = (s: string) => {
-  let h = 7;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 100003;
-  return h;
-};
-
-const seededRandom = (seed: number) => {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
 
 const fmtInt = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
@@ -127,34 +110,6 @@ const formatExpiryLabel = (raw: string): string => {
   const m = /^(\d{1,2})([A-Z]{3})(\d{4})$/.exec(String(raw || '').toUpperCase());
   if (!m || !EXPIRY_MONTHS[m[2]]) return String(raw || '');
   return `${Number(m[1])} ${EXPIRY_MONTHS[m[2]]}`;
-};
-
-const buildSeries = (symbol: string, range: string, base: number): Candle[] => {
-  const rnd = seededRandom(hashStr(symbol) * 13 + RANGES.indexOf(range) * 101 + 5);
-  const volMap: Record<string, number> = {
-    '1D': 0.0032,
-    '1W': 0.0055,
-    '1M': 0.009,
-    '3M': 0.015,
-    '1Y': 0.026,
-    ALL: 0.04,
-  };
-  const vol = volMap[range] || 0.01;
-  const trend = (rnd() - 0.42) * vol * 0.3;
-  const raw: Candle[] = [];
-  let prev = 100;
-  for (let i = 0; i < CHART_COUNT; i++) {
-    const drift = trend + (rnd() - 0.5) * vol;
-    const o = prev;
-    const c = Math.max(1, o * (1 + drift));
-    const h = Math.max(o, c) * (1 + rnd() * vol * 0.45);
-    const l = Math.min(o, c) * (1 - rnd() * vol * 0.45);
-    const v = 35 + rnd() * 100;
-    raw.push({ o, h, l, c, v });
-    prev = c;
-  }
-  const k = base / raw[raw.length - 1].c;
-  return raw.map(x => ({ o: x.o * k, h: x.h * k, l: x.l * k, c: x.c * k, v: x.v }));
 };
 
 const sma = (s: Candle[], period: number): (number | null)[] =>
@@ -248,11 +203,13 @@ const calcMacd = (s: Candle[]) => {
 };
 
 const calcStochastic = (s: Candle[], period = 14) => {
-  const win = s.slice(-period);
+  if (s.length < 3) return { k: 50, d: 50 };
+  const p = Math.min(period, s.length - 2);
+  const win = s.slice(-p);
   const hi = Math.max(...win.map(c => c.h));
   const lo = Math.min(...win.map(c => c.l));
   const k = hi === lo ? 50 : ((s[s.length - 1].c - lo) / (hi - lo)) * 100;
-  const prevWin = s.slice(-period - 1, -1);
+  const prevWin = s.slice(-p - 1, -1);
   const hi2 = Math.max(...prevWin.map(c => c.h));
   const lo2 = Math.min(...prevWin.map(c => c.l));
   const kPrev = hi2 === lo2 ? 50 : ((s[s.length - 2].c - lo2) / (hi2 - lo2)) * 100;
@@ -260,6 +217,7 @@ const calcStochastic = (s: Candle[], period = 14) => {
 };
 
 const calcSupertrend = (s: Candle[], period = 10, mult = 3) => {
+  if (s.length < 2) return { stop: 0, atr: 0, bull: true };
   const trs = s.map((c, i) => {
     if (i === 0) return c.h - c.l;
     const pc = s[i - 1].c;
@@ -285,41 +243,10 @@ const toPts = (
   return pts;
 };
 
-const LinePath = ({
-  pts,
-  color,
-  width = 1.6,
-}: {
-  pts: { x: number; y: number }[];
-  color: string;
-  width?: number;
-}) => (
-  <>
-    {pts.slice(1).map((p, i) => {
-      const a = pts[i];
-      const dx = p.x - a.x;
-      const dy = p.y - a.y;
-      const len = Math.sqrt(dx * dx + dy * dy);
-      if (len < 0.01) return null;
-      const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
-      return (
-        <View
-          key={i}
-          style={{
-            position: 'absolute',
-            left: (a.x + p.x) / 2 - len / 2,
-            top: (a.y + p.y) / 2 - width / 2,
-            width: len,
-            height: width,
-            backgroundColor: color,
-            borderRadius: width / 2,
-            transform: [{ rotate: `${ang}deg` }],
-          }}
-        />
-      );
-    })}
-  </>
-);
+const ptsToPath = (pts: { x: number; y: number }[]) =>
+  pts
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
+    .join(' ');
 
 /* -------------------------------------------------------------------------- */
 /*                               CHART SCREEN                                 */
@@ -327,78 +254,84 @@ const LinePath = ({
 const ChartScreen = ({ navigation, route }: any) => {
   const params = route?.params || {};
   const symbol: string = params.symbol || 'NIFTY';
-  const exchange: string = params.exchange || (INDEX_PRICES[symbol] ? 'NSE • Index' : 'NSE • Equity');
-  const { getQuote, isConfigured } = useMarketData();
+  const exchange: string =
+    params.exchange ||
+    (/^(NIFTY|NIFTY50|BANKNIFTY|SENSEX|FINNIFTY|MIDCPNIFTY)$/i.test(symbol) ? 'NSE • Index' : 'NSE • Equity');
+  const { getQuote } = useMarketData();
   const liveQuote = getQuote(symbol);
   const hasLiveQuote = !!(liveQuote && liveQuote.ltp > 0);
-  const base: number =
-    (hasLiveQuote ? liveQuote!.ltp : 0) ||
-    parsePrice(params.price) ||
-    INDEX_PRICES[symbol] ||
-    300 + (hashStr(symbol) % 3800);
 
   const [range, setRange] = useState('1D');
   const [chartType, setChartType] = useState('Candles');
   const [selected, setSelected] = useState<string[]>(['SMA 20']);
+  const [loadingCandles, setLoadingCandles] = useState(false);
+  const [chartError, setChartError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const [liveData, setLiveData] = useState<{
     symbol: string;
     range: string;
     candles: Candle[];
     interval: string;
+    source: string;
   } | null>(null);
   const { width: winW } = useWindowDimensions();
 
-  // Fetch live / historical candles from Angel One (via the server) when available.
-  // On any failure the chart silently keeps its simulated series.
+  // Fetch live / historical candles from the server (Angel One SmartAPI or
+  // Yahoo Finance fallback). Only real server candles are plotted.
   useEffect(() => {
     let cancelled = false;
-    if (!isConfigured) {
-      setLiveData(null);
-      return;
-    }
-    fetchLiveCandles(symbol, range).then(res => {
-      if (cancelled) return;
-      if (res && res.candles.length) {
-        const candles = toLiveSeries(res.candles, CHART_COUNT);
-        if (candles.length) {
-          setLiveData({ symbol, range, candles, interval: res.interval || '' });
-          return;
+    setLoadingCandles(true);
+    setLiveData(null);
+    setChartError(null);
+    fetchLiveCandles(symbol, range)
+      .then(res => {
+        if (cancelled) return;
+        if (res && res.candles.length) {
+          const candles = toLiveSeries(res.candles, CHART_COUNT);
+          if (candles.length) {
+            setLiveData({ symbol, range, candles, interval: res.interval || '', source: res.source || '' });
+            return;
+          }
         }
-      }
-      setLiveData(prev => (prev && prev.symbol === symbol && prev.range === range ? null : prev));
-    });
+        setChartError('Chart data unavailable from server');
+      })
+      .catch(() => {
+        if (!cancelled) setChartError('Chart data unavailable from server');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCandles(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [symbol, range, isConfigured]);
+  }, [symbol, range, retryKey]);
 
   const liveSeries =
     liveData && liveData.symbol === symbol && liveData.range === range ? liveData.candles : null;
   const usingLive = !!(liveSeries && liveSeries.length);
 
-  const series = useMemo(
-    () => (usingLive ? liveSeries! : buildSeries(symbol, range, base)),
-    [usingLive, liveSeries, symbol, range, base],
-  );
+  const series = useMemo(() => (liveSeries ? liveSeries : []), [liveSeries]);
+  const hasSeries = series.length > 0;
 
-  const first = series[0];
-  const last = series[series.length - 1];
+  const first = hasSeries ? series[0] : { o: 0, h: 0, l: 0, c: 0, v: 0 };
+  const last = hasSeries ? series[series.length - 1] : first;
   const prevClose = first.o;
-  const simChg = last.c - prevClose;
-  const simChgPct = (simChg / prevClose) * 100;
+  const seriesChg = last.c - prevClose;
+  const seriesChgPct = prevClose > 0 ? (seriesChg / prevClose) * 100 : 0;
   // Header uses the live quote when present (true day change vs previous close).
-  const chg = hasLiveQuote ? liveQuote!.change : simChg;
-  const chgPct = hasLiveQuote ? liveQuote!.change_pct : simChgPct;
+  const chg = hasLiveQuote ? liveQuote!.change : seriesChg;
+  const chgPct = hasLiveQuote ? liveQuote!.change_pct : seriesChgPct;
   const up = chg >= 0;
-  const dayHigh = Math.max(...series.map(c => c.h));
-  const dayLow = Math.min(...series.map(c => c.l));
+  const dayHigh = hasSeries ? Math.max(...series.map(c => c.h)) : 0;
+  const dayLow = hasSeries ? Math.min(...series.map(c => c.l)) : 0;
+  const maxVol = hasSeries ? Math.max(1, ...series.map(c => Number(c.v) || 0)) : 1;
   const infoOpen = hasLiveQuote && liveQuote!.open ? liveQuote!.open : first.o;
   const infoHigh = hasLiveQuote && liveQuote!.high ? liveQuote!.high : dayHigh;
   const infoLow = hasLiveQuote && liveQuote!.low ? liveQuote!.low : dayLow;
   const infoPrevClose = hasLiveQuote && liveQuote!.close ? liveQuote!.close : prevClose;
-  const pad = (dayHigh - dayLow) * 0.06 || 1;
-  const maxV = dayHigh + pad;
-  const minV = dayLow - pad;
+  const pad = (dayHigh - dayLow) * 0.06 || (dayHigh ? dayHigh * 0.02 : 1);
+  const maxV = hasSeries ? dayHigh + pad : 1;
+  const minV = hasSeries ? dayLow - pad : 0;
 
   const chartW = Math.max(220, winW - 64);
   const colW = chartW / Math.max(1, series.length);
@@ -409,13 +342,19 @@ const ChartScreen = ({ navigation, route }: any) => {
   const toggle = (key: string) =>
     setSelected(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
 
-  const shownSeries = chartType === 'Heikin Ashi' ? heikinAshi(series) : series;
+  const shownSeries = hasSeries ? (chartType === 'Heikin Ashi' ? heikinAshi(series) : series) : [];
   const bodyW = Math.max(3, colW * 0.62);
   const linePts = series.map((c, i) => ({ x: xOf(i), y: yOf(c.c) }));
-  const baseline = yOf(first.o);
+  const linePath = ptsToPath(linePts);
+  const areaPath = hasSeries
+    ? `${linePath} L ${xOf(series.length - 1).toFixed(2)} ${CHART_H} L ${xOf(0).toFixed(2)} ${CHART_H} Z`
+    : '';
+  const baseline = hasSeries ? yOf(first.o) : CHART_H;
 
   const overlayLines: { color: string; pts: { x: number; y: number }[] }[] = [];
-  if (active('SMA 20')) overlayLines.push({ color: '#f5c542', pts: toPts(sma(series, 20), xOf, yOf) });
+  if (!hasSeries) {
+    // no overlays without real candles
+  } else if (active('SMA 20')) overlayLines.push({ color: '#f5c542', pts: toPts(sma(series, 20), xOf, yOf) });
   if (active('EMA 50')) overlayLines.push({ color: '#ff8a4c', pts: toPts(ema(series, 50), xOf, yOf) });
   if (active('VWAP')) overlayLines.push({ color: '#b388ff', pts: toPts(vwapSeries(series), xOf, yOf) });
   if (active('Bollinger')) {
@@ -425,13 +364,13 @@ const ChartScreen = ({ navigation, route }: any) => {
     overlayLines.push({ color: '#4dd0e1', pts: toPts(boll.map(b => (b ? b.lower : null)), xOf, yOf) });
   }
 
-  const rsiVal = active('RSI 14') ? calcRsi(series) : null;
+  const rsiVal = hasSeries && active('RSI 14') ? calcRsi(series) : null;
   const rsiColor = rsiVal === null ? '#f5c542' : rsiVal > 70 ? '#ef5350' : rsiVal < 30 ? '#26a69a' : '#f5c542';
   const rsiLabel = rsiVal === null ? '' : rsiVal > 70 ? 'Overbought' : rsiVal < 30 ? 'Oversold' : 'Neutral';
-  const macdVal = active('MACD') ? calcMacd(series) : null;
-  const stochVal = active('Stochastic') ? calcStochastic(series) : null;
-  const stVal = active('Supertrend') ? calcSupertrend(series) : null;
-  const hasSubPanel = active('Volume') || !!rsiVal || !!macdVal || !!stochVal || !!stVal;
+  const macdVal = hasSeries && active('MACD') ? calcMacd(series) : null;
+  const stochVal = hasSeries && active('Stochastic') ? calcStochastic(series) : null;
+  const stVal = hasSeries && active('Supertrend') ? calcSupertrend(series) : null;
+  const hasSubPanel = hasSeries && (active('Volume') || !!rsiVal || !!macdVal || !!stochVal || !!stVal);
 
   const axisLabels = ['1D', '1W', '1M', '3M', '1Y', 'ALL'].includes(range)
     ? [0, 0.34, 0.67, 1].map(f => {
@@ -454,7 +393,7 @@ const ChartScreen = ({ navigation, route }: any) => {
 
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.backArrow}>←</Text>
+          <AppIcon name="←" style={styles.backArrow} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>{symbol}</Text>
@@ -464,11 +403,17 @@ const ChartScreen = ({ navigation, route }: any) => {
           </Text>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
-          <Text style={styles.chartLtp}>{fmtPrice(hasLiveQuote ? liveQuote!.ltp : last.c)}</Text>
-          <Text style={[styles.chartChange, { color: up ? colors.success : colors.error }]}>
-            {up ? '+' : '-'}₹{Math.abs(chg).toFixed(2)} ({up ? '+' : '-'}
-            {Math.abs(chgPct).toFixed(2)}%)
+          <Text style={styles.chartLtp}>
+            {hasLiveQuote ? fmtPrice(liveQuote!.ltp) : hasSeries ? fmtPrice(last.c) : '—'}
           </Text>
+          {hasLiveQuote || hasSeries ? (
+            <Text style={[styles.chartChange, { color: up ? colors.success : colors.error }]}>
+              {up ? '+' : '-'}₹{Math.abs(chg).toFixed(2)} ({up ? '+' : '-'}
+              {Math.abs(chgPct).toFixed(2)}%)
+            </Text>
+          ) : (
+            <Text style={styles.chartChange}>—</Text>
+          )}
         </View>
       </View>
 
@@ -476,17 +421,26 @@ const ChartScreen = ({ navigation, route }: any) => {
         <TouchableOpacity
           style={styles.quickBtn}
           onPress={() => navigation.navigate('OptionChain', { symbol })}>
-          <Text style={styles.quickBtnText}>⛓ Option Chain</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <AppIcon name="link" size={14} color={colors.text} style={{ marginRight: 5 }} />
+            <Text style={styles.quickBtnText}>Option Chain</Text>
+          </View>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.quickBtn, styles.quickBtnHot]}
           onPress={() => navigation.navigate('ScalperMode')}>
-          <Text style={[styles.quickBtnText, { color: '#f5c542' }]}>⚡ Scalper Mode</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <AppIcon name="zap" size={14} color="#f5c542" style={{ marginRight: 5 }} />
+            <Text style={[styles.quickBtnText, { color: '#f5c542' }]}>Scalper Mode</Text>
+          </View>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.quickBtn}
           onPress={() => navigation.navigate('PriceAlert', { symbol })}>
-          <Text style={styles.quickBtnText}>🔔 Alert</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <AppIcon name="bell" size={14} color={colors.text} style={{ marginRight: 5 }} />
+            <Text style={styles.quickBtnText}>Alert</Text>
+          </View>
         </TouchableOpacity>
       </View>
 
@@ -525,172 +479,193 @@ const ChartScreen = ({ navigation, route }: any) => {
           <View style={styles.chartCardHead}>
             <Text style={styles.chartCardType}>{chartType}</Text>
             <Text style={styles.chartCardMeta}>
-              {symbol} · {range} · {usingLive ? 'Angel One' : exchange}
+              {symbol} · {range} ·{' '}
+              {usingLive
+                ? `Live (${liveData?.source === 'angel_one' ? 'Angel One' : 'Yahoo Finance'})`
+                : loadingCandles
+                ? 'Loading…'
+                : chartError
+                ? 'Unavailable'
+                : '…'}
             </Text>
           </View>
 
           <View style={{ width: chartW, height: CHART_H }}>
-            {[0, 1, 2, 3, 4].map(i => (
-              <View key={i} style={[styles.gridLineAbs, { top: (CHART_H / 4) * i }]} />
-            ))}
-            <View style={[styles.baselineAbs, { top: baseline }]} />
+            <Svg width={chartW} height={CHART_H}>
+              {[0, 1, 2, 3, 4].map(i => (
+                <SvgLine
+                  key={`g${i}`}
+                  x1={0}
+                  y1={(CHART_H / 4) * i}
+                  x2={chartW}
+                  y2={(CHART_H / 4) * i}
+                  stroke="#262b36"
+                  strokeWidth={1}
+                />
+              ))}
+              <SvgLine
+                x1={0}
+                y1={baseline}
+                x2={chartW}
+                y2={baseline}
+                stroke="#5c6478"
+                strokeWidth={1}
+                strokeDasharray="4 4"
+              />
 
-            {chartType === 'Line' || chartType === 'Area' || chartType === 'Baseline' ? (
-              <>
-                {chartType === 'Area' &&
-                  series.map((c, i) => (
-                    <View
-                      key={i}
-                      style={{
-                        position: 'absolute',
-                        left: i * colW,
-                        top: yOf(c.c),
-                        width: colW + 0.6,
-                        height: Math.max(0, CHART_H - yOf(c.c)),
-                        backgroundColor: 'rgba(79,140,255,0.16)',
-                      }}
-                    />
-                  ))}
-                {(chartType === 'Baseline'
-                  ? linePts.slice(1).map((p, i) => ({
-                      a: linePts[i],
-                      b: p,
-                      color:
-                        linePts[i].y <= baseline && p.y <= baseline
+              {chartType === 'Line' || chartType === 'Area' || chartType === 'Baseline' ? (
+                <>
+                  {chartType === 'Area' && (
+                    <SvgPath d={areaPath} fill="rgba(79,140,255,0.18)" />
+                  )}
+                  {chartType === 'Baseline' ? (
+                    linePts.slice(1).map((p, i) => {
+                      const a = linePts[i];
+                      const segColor =
+                        a.y <= baseline && p.y <= baseline
                           ? '#26a69a'
-                          : linePts[i].y >= baseline && p.y >= baseline
+                          : a.y >= baseline && p.y >= baseline
                           ? '#ef5350'
-                          : '#9aa4b8',
-                    }))
-                  : linePts.slice(1).map((p, i) => ({ a: linePts[i], b: p, color: '#4f8cff' }))
-                ).map((seg, i) => {
-                  const dx = seg.b.x - seg.a.x;
-                  const dy = seg.b.y - seg.a.y;
-                  const len = Math.sqrt(dx * dx + dy * dy);
-                  const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+                          : '#9aa4b8';
+                      return (
+                        <SvgLine
+                          key={`b${i}`}
+                          x1={a.x}
+                          y1={a.y}
+                          x2={p.x}
+                          y2={p.y}
+                          stroke={segColor}
+                          strokeWidth={1.8}
+                        />
+                      );
+                    })
+                  ) : (
+                    <SvgPath
+                      d={linePath}
+                      fill="none"
+                      stroke="#4f8cff"
+                      strokeWidth={2}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  )}
+                </>
+              ) : chartType === 'Bar' ? (
+                shownSeries.map((c, i) => {
+                  const col = c.c >= c.o ? '#26a69a' : '#ef5350';
+                  const x = xOf(i);
                   return (
-                    <View
-                      key={i}
-                      style={{
-                        position: 'absolute',
-                        left: (seg.a.x + seg.b.x) / 2 - len / 2,
-                        top: (seg.a.y + seg.b.y) / 2 - 1,
-                        width: len,
-                        height: 2,
-                        backgroundColor: seg.color,
-                        borderRadius: 1,
-                        transform: [{ rotate: `${ang}deg` }],
-                      }}
-                    />
-                  );
-                })}
-                {chartType === 'Area' &&
-                  linePts.slice(1).map((p, i) => {
-                    const a = linePts[i];
-                    const dx = p.x - a.x;
-                    const dy = p.y - a.y;
-                    const len = Math.sqrt(dx * dx + dy * dy);
-                    const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
-                    return (
-                      <View
-                        key={`l${i}`}
-                        style={{
-                          position: 'absolute',
-                          left: (a.x + p.x) / 2 - len / 2,
-                          top: (a.y + p.y) / 2 - 1,
-                          width: len,
-                          height: 2,
-                          backgroundColor: '#4f8cff',
-                          borderRadius: 1,
-                          transform: [{ rotate: `${ang}deg` }],
-                        }}
+                    <React.Fragment key={`bar${i}`}>
+                      <SvgLine
+                        x1={x}
+                        y1={yOf(c.h)}
+                        x2={x}
+                        y2={yOf(c.l)}
+                        stroke={col}
+                        strokeWidth={1.4}
                       />
-                    );
-                  })}
-              </>
-            ) : chartType === 'Bar' ? (
-              shownSeries.map((c, i) => {
-                const col = c.c >= c.o ? '#26a69a' : '#ef5350';
-                return (
-                  <View key={i}>
-                    <View
-                      style={{
-                        position: 'absolute',
-                        left: xOf(i) - 0.75,
-                        top: yOf(c.h),
-                        width: 1.5,
-                        height: Math.max(1, yOf(c.l) - yOf(c.h)),
-                        backgroundColor: col,
-                      }}
-                    />
-                    <View
-                      style={{
-                        position: 'absolute',
-                        left: xOf(i) - colW * 0.46,
-                        top: yOf(c.o),
-                        width: colW * 0.46,
-                        height: 1.5,
-                        backgroundColor: col,
-                      }}
-                    />
-                    <View
-                      style={{
-                        position: 'absolute',
-                        left: xOf(i),
-                        top: yOf(c.c),
-                        width: colW * 0.46,
-                        height: 1.5,
-                        backgroundColor: col,
-                      }}
-                    />
-                  </View>
-                );
-              })
-            ) : (
-              shownSeries.map((c, i) => {
-                const isUp = c.c >= c.o;
-                const col = isUp ? '#26a69a' : '#ef5350';
-                const yO = yOf(c.o);
-                const yC = yOf(c.c);
-                const top = Math.min(yO, yC);
-                const bh = Math.max(1.5, Math.abs(yC - yO));
-                const hollow = chartType === 'Hollow' && isUp;
-                return (
-                  <View key={i}>
-                    <View
-                      style={{
-                        position: 'absolute',
-                        left: xOf(i) - 0.75,
-                        top: yOf(c.h),
-                        width: 1.5,
-                        height: Math.max(1, yOf(c.l) - yOf(c.h)),
-                        backgroundColor: col,
-                      }}
-                    />
-                    <View
-                      style={{
-                        position: 'absolute',
-                        left: xOf(i) - bodyW / 2,
-                        top,
-                        width: bodyW,
-                        height: bh,
-                        backgroundColor: hollow ? 'transparent' : col,
-                        borderWidth: hollow ? 1.5 : 0,
-                        borderColor: col,
-                        borderRadius: 0.8,
-                      }}
-                    />
-                  </View>
-                );
-              })
+                      <SvgLine
+                        x1={x - colW * 0.42}
+                        y1={yOf(c.o)}
+                        x2={x}
+                        y2={yOf(c.o)}
+                        stroke={col}
+                        strokeWidth={1.4}
+                      />
+                      <SvgLine
+                        x1={x}
+                        y1={yOf(c.c)}
+                        x2={x + colW * 0.42}
+                        y2={yOf(c.c)}
+                        stroke={col}
+                        strokeWidth={1.4}
+                      />
+                    </React.Fragment>
+                  );
+                })
+              ) : (
+                shownSeries.map((c, i) => {
+                  const isUp = c.c >= c.o;
+                  const col = isUp ? '#26a69a' : '#ef5350';
+                  const yO = yOf(c.o);
+                  const yC = yOf(c.c);
+                  const top = Math.min(yO, yC);
+                  const bh = Math.max(1.5, Math.abs(yC - yO));
+                  const hollow = chartType === 'Hollow' && isUp;
+                  const x = xOf(i);
+                  return (
+                    <React.Fragment key={`c${i}`}>
+                      <SvgLine
+                        x1={x}
+                        y1={yOf(c.h)}
+                        x2={x}
+                        y2={yOf(c.l)}
+                        stroke={col}
+                        strokeWidth={1.2}
+                      />
+                      <SvgRect
+                        x={x - bodyW / 2}
+                        y={top}
+                        width={bodyW}
+                        height={bh}
+                        fill={hollow ? 'none' : col}
+                        stroke={col}
+                        strokeWidth={hollow ? 1.2 : 0}
+                        rx={0.6}
+                      />
+                    </React.Fragment>
+                  );
+                })
+              )}
+
+              {overlayLines.map((ln, idx) => (
+                <SvgPath
+                  key={`o${idx}`}
+                  d={ptsToPath(ln.pts)}
+                  fill="none"
+                  stroke={ln.color}
+                  strokeWidth={1.5}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              ))}
+            </Svg>
+
+            {loadingCandles && (
+              <View style={styles.chartLoading}>
+                <ActivityIndicator size="small" color="#5e72e4" />
+                <Text style={styles.chartLoadingText}>Loading chart…</Text>
+              </View>
             )}
 
-            {overlayLines.map((ln, idx) => (
-              <LinePath key={idx} pts={ln.pts} color={ln.color} />
-            ))}
+            {!hasSeries && !loadingCandles && (
+              <View style={styles.chartLoading}>
+                <Text style={styles.chartLoadingText}>
+                  {chartError || 'Chart data unavailable from server'}
+                </Text>
+                <TouchableOpacity
+                  style={{
+                    marginTop: 8,
+                    borderWidth: 1,
+                    borderColor: colors.accent,
+                    borderRadius: 8,
+                    paddingHorizontal: 14,
+                    paddingVertical: 6,
+                  }}
+                  onPress={() => setRetryKey(k => k + 1)}>
+                  <Text style={{ color: colors.accent, fontSize: 10, fontWeight: '700' }}>
+                    RETRY
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
-            <Text style={[styles.priceTag, { top: 2 }]}>{fmtPrice(maxV)}</Text>
-            <Text style={[styles.priceTag, { bottom: 2 }]}>{fmtPrice(minV)}</Text>
+            {hasSeries && (
+              <>
+                <Text style={[styles.priceTag, { top: 2 }]}>{fmtPrice(maxV)}</Text>
+                <Text style={[styles.priceTag, { bottom: 2 }]}>{fmtPrice(minV)}</Text>
+              </>
+            )}
           </View>
 
           <View style={styles.chartFooter}>
@@ -748,7 +723,7 @@ const ChartScreen = ({ navigation, route }: any) => {
               <View style={{ marginBottom: 12 }}>
                 <View style={styles.indHead}>
                   <Text style={styles.indName}>Volume</Text>
-                  <Text style={styles.indValue}>{fmtOi(last.v * 1000)}</Text>
+                  <Text style={styles.indValue}>{fmtOi(last.v)}</Text>
                 </View>
                 <View style={styles.volRow}>
                   {series.map((c, i) => (
@@ -756,7 +731,7 @@ const ChartScreen = ({ navigation, route }: any) => {
                       key={i}
                       style={{
                         flex: 1,
-                        height: Math.max(2, (c.v / 135) * 44),
+                        height: Math.max(2, ((Number(c.v) || 0) / maxVol) * 44),
                         backgroundColor: c.c >= c.o ? 'rgba(38,166,154,0.75)' : 'rgba(239,83,80,0.75)',
                         marginHorizontal: 0.3,
                         borderRadius: 1,
@@ -870,19 +845,19 @@ const ChartScreen = ({ navigation, route }: any) => {
         <View style={styles.infoGrid}>
           <View style={styles.infoCell}>
             <Text style={styles.infoLabel}>Open</Text>
-            <Text style={styles.infoValue}>{fmtPrice(infoOpen)}</Text>
+            <Text style={styles.infoValue}>{hasLiveQuote || hasSeries ? fmtPrice(infoOpen) : '—'}</Text>
           </View>
           <View style={styles.infoCell}>
             <Text style={styles.infoLabel}>High</Text>
-            <Text style={styles.infoValue}>{fmtPrice(infoHigh)}</Text>
+            <Text style={styles.infoValue}>{hasLiveQuote || hasSeries ? fmtPrice(infoHigh) : '—'}</Text>
           </View>
           <View style={styles.infoCell}>
             <Text style={styles.infoLabel}>Low</Text>
-            <Text style={styles.infoValue}>{fmtPrice(infoLow)}</Text>
+            <Text style={styles.infoValue}>{hasLiveQuote || hasSeries ? fmtPrice(infoLow) : '—'}</Text>
           </View>
           <View style={styles.infoCell}>
             <Text style={styles.infoLabel}>Prev Close</Text>
-            <Text style={styles.infoValue}>{fmtPrice(infoPrevClose)}</Text>
+            <Text style={styles.infoValue}>{hasLiveQuote || hasSeries ? fmtPrice(infoPrevClose) : '—'}</Text>
           </View>
         </View>
       </ScrollView>
@@ -891,14 +866,14 @@ const ChartScreen = ({ navigation, route }: any) => {
         <TouchableOpacity
           style={[styles.btn, styles.buyBtn]}
           onPress={() =>
-            navigation.navigate('OrderEntry', { side: 'BUY', symbol, price: fmtPrice(last.c) })
+            navigation.navigate('OrderEntry', { side: 'BUY', symbol, price: hasLiveQuote ? fmtPrice(liveQuote!.ltp) : hasSeries ? fmtPrice(last.c) : '' })
           }>
           <Text style={styles.btnText}>BUY</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.btn, styles.sellBtn]}
           onPress={() =>
-            navigation.navigate('OrderEntry', { side: 'SELL', symbol, price: fmtPrice(last.c) })
+            navigation.navigate('OrderEntry', { side: 'SELL', symbol, price: hasLiveQuote ? fmtPrice(liveQuote!.ltp) : hasSeries ? fmtPrice(last.c) : '' })
           }>
           <Text style={styles.btnText}>SELL</Text>
         </TouchableOpacity>
@@ -910,13 +885,15 @@ const ChartScreen = ({ navigation, route }: any) => {
 /* -------------------------------------------------------------------------- */
 /*                             OPTION CHAIN SCREEN                            */
 /* -------------------------------------------------------------------------- */
+// Index keys supported by the option-chain API. Spot / lot / strikes come from
+// the live chain response (never hardcoded numbers).
 const CHAIN_INDEXES = [
-  { key: 'NIFTY', spot: 26041.1, step: 50, lot: 75, chgPct: 0.46 },
-  { key: 'BANKNIFTY', spot: 63240.5, step: 100, lot: 35, chgPct: 0.71 },
-  { key: 'SENSEX', spot: 85020.4, step: 100, lot: 20, chgPct: 0.52 },
-  { key: 'FINNIFTY', spot: 27210.6, step: 50, lot: 40, chgPct: 0.34 },
+  { key: 'NIFTY', spot: 0, step: 50, lot: 0, chgPct: 0 },
+  { key: 'BANKNIFTY', spot: 0, step: 100, lot: 0, chgPct: 0 },
+  { key: 'SENSEX', spot: 0, step: 100, lot: 0, chgPct: 0 },
+  { key: 'MIDCPNIFTY', spot: 0, step: 25, lot: 0, chgPct: 0 },
 ];
-const EXPIRIES = ['08 Dec', '15 Dec', '22 Dec', '29 Dec'];
+const CHAIN_INDEX_KEYS = CHAIN_INDEXES.map(c => c.key);
 const CHAIN_VIEWS = [
   { key: 'BOTH', label: 'Both' },
   { key: 'CALL', label: 'Only Call' },
@@ -942,95 +919,6 @@ interface ChainRow {
   ce: ChainLeg;
   pe: ChainLeg;
 }
-
-const buildChain = (
-  indexKey: string,
-  expiry: string,
-  metaOverride?: (typeof CHAIN_INDEXES)[number],
-) => {
-  const meta = metaOverride || CHAIN_INDEXES.find(c => c.key === indexKey) || CHAIN_INDEXES[0];
-  const expIdx = Math.max(0, EXPIRIES.indexOf(expiry));
-  const rnd = seededRandom(hashStr(indexKey) * 7 + expIdx * 131 + 13);
-  const k = meta.spot / 26000;
-  const expFactor = 1 - expIdx * 0.12;
-  const atm = Math.round(meta.spot / meta.step) * meta.step;
-  const dSpot = meta.spot * (meta.chgPct / 100);
-  const rows: ChainRow[] = [];
-
-  for (let o = -4; o <= 4; o++) {
-    const strike = atm + o * meta.step;
-    const off = (strike - meta.spot) / meta.step;
-    const tv = meta.spot * 0.0052 * expFactor * Math.exp(-Math.abs(off) / 2.3);
-    const intrinsicCE = Math.max(0, meta.spot - strike);
-    const intrinsicPE = Math.max(0, strike - meta.spot);
-    const ceLtp = round5(Math.max(0.05, intrinsicCE + tv * (0.85 + rnd() * 0.4)));
-    const peLtp = round5(Math.max(0.05, intrinsicPE + tv * (0.85 + rnd() * 0.4)));
-
-    const deltaCE = clampNum(0.5 - off * 0.085, 0.08, 0.92);
-    const deltaPE = deltaCE - 1;
-
-    const ceChgPct = clampNum(
-      ((deltaCE * dSpot * (0.7 + rnd() * 0.5)) / Math.max(ceLtp, 1)) * 100,
-      -48,
-      48,
-    );
-    const peChgPct = clampNum(
-      ((deltaPE * dSpot * (0.7 + rnd() * 0.5)) / Math.max(peLtp, 1)) * 100,
-      -48,
-      48,
-    );
-    const ceChange = ceLtp - ceLtp / (1 + ceChgPct / 100);
-    const peChange = peLtp - peLtp / (1 + peChgPct / 100);
-
-    const smile = Math.exp(-(off * off) / 5);
-    const oiCe = Math.round(
-      (340000 + 1250000 * smile + 480000 * Math.exp(-((off - 2.5) ** 2) / 2.5)) *
-        (0.75 + rnd() * 0.5),
-    );
-    const oiPe = Math.round(
-      (400000 + 1150000 * smile + 560000 * Math.exp(-((off + 2.5) ** 2) / 2.5)) *
-        (0.75 + rnd() * 0.5),
-    );
-    const volCe = Math.round(oiCe * (0.55 + rnd() * 0.9));
-    const volPe = Math.round(oiPe * (0.55 + rnd() * 0.9));
-
-    const greekScale = Math.exp(-(off * off) / 8);
-    const gamma = round4(0.0019 * Math.exp(-(off * off) / 6) * k * (0.85 + rnd() * 0.3));
-    const theta = -round2((3.2 * k * greekScale + 0.8) * (0.9 + rnd() * 0.3));
-    const vega = round2(5.6 * k * greekScale * (0.85 + rnd() * 0.3));
-    const ivBase = 12.5 + Math.abs(off) * 0.85 + expIdx * 0.4;
-
-    const ce: ChainLeg = {
-      ltp: ceLtp,
-      change: ceChange,
-      changePct: ceChgPct,
-      oi: oiCe,
-      oiChgPct: round2((rnd() - 0.4) * 16),
-      volume: volCe,
-      iv: round2(ivBase + rnd() * 1.8),
-      delta: round2(deltaCE),
-      theta,
-      vega,
-      gamma,
-    };
-    const pe: ChainLeg = {
-      ltp: peLtp,
-      change: peChange,
-      changePct: peChgPct,
-      oi: oiPe,
-      oiChgPct: round2((rnd() - 0.4) * 16),
-      volume: volPe,
-      iv: round2(ivBase + rnd() * 1.8),
-      delta: round2(deltaPE),
-      theta: round2(theta * (0.9 + rnd() * 0.2)),
-      vega,
-      gamma,
-    };
-    rows.push({ strike, ce, pe });
-  }
-
-  return { meta, rows, atm };
-};
 
 /** Map the server's live option-chain rows into the screen's ChainRow shape. */
 const mapLiveChainRows = (liveRows: LiveOptionChainRow[]): ChainRow[] => {
@@ -1132,90 +1020,91 @@ const ChainLegCard = ({
 );
 
 const OptionChainScreen = ({ navigation, route }: any) => {
-  const firstMeta = CHAIN_INDEXES.find(c => c.key === route?.params?.symbol);
-  const initialIndex = firstMeta ? firstMeta.key : 'NIFTY';
-  const { getQuote, isConfigured } = useMarketData();
+  const requested = String(route?.params?.symbol || 'NIFTY').toUpperCase();
+  const initialIndex = CHAIN_INDEX_KEYS.includes(requested) ? requested : 'NIFTY';
+  const { getQuote } = useMarketData();
   const [indexKey, setIndexKey] = useState(initialIndex);
-  const [expiry, setExpiry] = useState(EXPIRIES[0]);
-  const [liveExpiryRaw, setLiveExpiryRaw] = useState<string | null>(null);
+  const [expiryRaw, setExpiryRaw] = useState<string | null>(null);
   const [liveChain, setLiveChain] = useState<LiveOptionChain | null>(null);
+  const [loadingChain, setLoadingChain] = useState(false);
+  const [chainError, setChainError] = useState<string | null>(null);
   const [view, setView] = useState('BOTH');
-  const [expandedStrike, setExpandedStrike] = useState<number | null>(
-    () => buildChain(initialIndex, EXPIRIES[0]).atm,
-  );
+  const [expandedStrike, setExpandedStrike] = useState<number | null>(null);
 
-  // Live index option chain (read-only, display only). Falls back to the
-  // simulated chain when Angel One is not configured or the request fails.
+  // Live index option chain (read-only, display only) from the server:
+  // Angel One SmartAPI when configured, otherwise the real Groww NSE/BSE feed.
   useEffect(() => {
     let cancelled = false;
-    if (!isConfigured) {
-      setLiveChain(null);
-      return;
-    }
-    fetchLiveOptionChain(indexKey, liveExpiryRaw || undefined).then(res => {
-      if (cancelled) return;
-      setLiveChain(res && res.symbol === indexKey && res.rows.length ? res : null);
-    });
+    setLoadingChain(true);
+    setChainError(null);
+    fetchLiveOptionChain(indexKey, expiryRaw || undefined)
+      .then(res => {
+        if (cancelled) return;
+        if (res && res.symbol === indexKey && res.rows.length) {
+          setLiveChain(res);
+          setChainError(null);
+        } else {
+          setLiveChain(null);
+          setChainError('Option chain unavailable from server');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLiveChain(null);
+          setChainError('Option chain unavailable from server');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingChain(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [indexKey, liveExpiryRaw, isConfigured]);
+  }, [indexKey, expiryRaw]);
 
   const liveMode = !!(liveChain && liveChain.symbol === indexKey && liveChain.rows.length > 0);
   const liveSpot = getQuote(indexKey);
 
   const meta = useMemo(() => {
     const base = CHAIN_INDEXES.find(c => c.key === indexKey) || CHAIN_INDEXES[0];
-    if (liveMode && liveChain) {
-      return {
-        ...base,
-        spot: Number(liveChain.spot) || (liveSpot && liveSpot.ltp) || base.spot,
-        chgPct: Number(liveChain.spotChangePct) || 0,
-        lot: Number(liveChain.lot) || base.lot,
-      };
-    }
-    if (liveSpot && liveSpot.ltp > 0) {
-      return { ...base, spot: liveSpot.ltp, chgPct: liveSpot.change_pct };
-    }
-    return base;
-  }, [indexKey, liveMode, liveChain, liveSpot]);
+    return {
+      ...base,
+      spot: Number(liveChain?.spot) || (liveSpot && liveSpot.ltp) || 0,
+      chgPct: liveChain ? Number(liveChain.spotChangePct) || 0 : liveSpot ? liveSpot.change_pct : 0,
+      lot: Number(liveChain?.lot) || base.lot,
+    };
+  }, [indexKey, liveChain, liveSpot]);
 
-  const { rows, atm } = useMemo(() => {
-    if (liveMode && liveChain) {
-      return { meta, rows: mapLiveChainRows(liveChain.rows), atm: liveChain.atmStrike };
-    }
-    return buildChain(indexKey, expiry, meta);
-  }, [liveMode, liveChain, indexKey, expiry, meta]);
+  const rows = useMemo(
+    () => (liveMode && liveChain ? mapLiveChainRows(liveChain.rows) : []),
+    [liveMode, liveChain],
+  );
+  const atm = liveChain?.atmStrike || 0;
 
   // When a live chain arrives, expand the new ATM strike's Greeks card.
   useEffect(() => {
     if (liveMode && liveChain) setExpandedStrike(liveChain.atmStrike);
   }, [liveMode, liveChain]);
 
-  const expiryChips =
-    liveMode && liveChain ? liveChain.expiries.map(formatExpiryLabel) : EXPIRIES;
-  const activeExpiry = liveMode && liveChain ? formatExpiryLabel(liveChain.expiry) : expiry;
+  const expiryChips = liveChain ? liveChain.expiries.map(formatExpiryLabel) : [];
+  const activeExpiry = liveChain ? formatExpiryLabel(expiryRaw || liveChain.expiry) : '—';
 
   const pickIndex = (key: string) => {
     if (key === indexKey) return;
     setIndexKey(key);
-    setLiveExpiryRaw(null);
+    setExpiryRaw(null);
     setLiveChain(null);
-    setExpiry(EXPIRIES[0]);
-    setExpandedStrike(buildChain(key, EXPIRIES[0]).atm);
+    setExpandedStrike(null);
   };
   const pickExpiry = (exp: string) => {
-    setExpiry(exp);
-    if (liveMode && liveChain) {
-      const raw = liveChain.expiries.find(e => formatExpiryLabel(e) === exp);
-      if (raw) {
-        if (raw !== liveChain.expiry) setLiveExpiryRaw(raw);
-        return;
-      }
-    }
-    setExpandedStrike(buildChain(indexKey, exp, meta).atm);
+    if (!liveChain) return;
+    const raw = liveChain.expiries.find(e => formatExpiryLabel(e) === exp);
+    if (!raw) return;
+    if (raw === (expiryRaw || liveChain.expiry)) return;
+    setExpiryRaw(raw);
+    setLiveChain(null);
   };
-  const isAtm = (strike: number) => Math.abs(strike - atm) < 1;
+  const isAtm = (strike: number) => atm > 0 && Math.abs(strike - atm) < 1;
   const toggleRow = (strike: number) =>
     setExpandedStrike(prev => (prev === strike ? -1 : strike));
 
@@ -1255,19 +1144,22 @@ const OptionChainScreen = ({ navigation, route }: any) => {
 
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.backArrow}>←</Text>
+          <AppIcon name="←" style={styles.backArrow} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>Option Chain</Text>
           <Text style={styles.headerSubtitle}>
-            {meta.key} • {activeExpiry} • Lot {meta.lot}
+            {meta.key} • {activeExpiry} • Lot {meta.lot || '—'}
             {liveMode ? ' • LIVE' : ''}
           </Text>
         </View>
         <TouchableOpacity
           style={styles.scalperBtn}
           onPress={() => navigation.navigate('ScalperMode')}>
-          <Text style={styles.scalperBtnText}>⚡ Scalper</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <AppIcon name="zap" size={14} color={colors.text} style={{ marginRight: 5 }} />
+            <Text style={styles.scalperBtnText}>Scalper</Text>
+          </View>
         </TouchableOpacity>
       </View>
 
@@ -1308,7 +1200,7 @@ const OptionChainScreen = ({ navigation, route }: any) => {
       <View style={styles.spotStrip}>
         <View style={{ flex: 1 }}>
           <Text style={styles.spotLabel}>{meta.key} Spot</Text>
-          <Text style={styles.spotVal}>{fmtPrice(meta.spot).replace('₹', '')}</Text>
+          <Text style={styles.spotVal}>{meta.spot > 0 ? fmtPrice(meta.spot).replace('₹', '') : '—'}</Text>
         </View>
         <Text style={[styles.spotChg, { color: meta.chgPct >= 0 ? colors.success : colors.error }]}>
           {meta.chgPct >= 0 ? '+' : ''}
@@ -1317,7 +1209,7 @@ const OptionChainScreen = ({ navigation, route }: any) => {
         <View style={styles.spotDivider} />
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={styles.spotLabel}>ATM Strike</Text>
-          <Text style={styles.spotVal}>{fmtInt(atm)}</Text>
+          <Text style={styles.spotVal}>{atm > 0 ? fmtInt(atm) : '—'}</Text>
         </View>
       </View>
 
@@ -1384,7 +1276,11 @@ const OptionChainScreen = ({ navigation, route }: any) => {
                         {isAtm(row.strike) ? (
                           <Text style={styles.ocAtmText}>ATM</Text>
                         ) : (
-                          <Text style={styles.ocTapHint}>{open ? '▲' : '▼'}</Text>
+                          <AppIcon
+                            name={open ? 'chevronUp' : 'chevronDown'}
+                            size={12}
+                            color={colors.secondaryText}
+                          />
                         )}
                       </View>
                       <View style={[styles.ocLeg, peItm && styles.ocItmBg]}>
@@ -1481,27 +1377,82 @@ const OrderEntryScreen = ({ navigation, route }: any) => {
   const side = params.side || 'BUY';
   const symbol = params.symbol || 'RELIANCE';
   const exchange = params.exchange || 'NSE • EQ';
-  const parsedLtp = parsePrice(params.price);
-  const ltp = parsedLtp || 2945.5;
-  const isFno =
-    /CE|PE|FUT/.test(symbol) || exchange.includes('F&O') || exchange.includes('CURRENCY');
+  const { instruments, getQuote } = useMarketData();
+  const { token } = useSession();
+  const { data: funds, loading: fundsLoading, error: fundsError } = useAccountData(fetchFunds, []);
+  const quote = getQuote(symbol);
+  const hasQuote = !!(quote && quote.ltp > 0);
+  const routePrice = parsePrice(params.price);
+  const ltp = (hasQuote ? quote!.ltp : 0) || routePrice || 0;
+  const canon = canonicalSymbol(symbol);
+  const instrument = instruments.find(
+    i => !!i.id && (canonicalSymbol(i.symbol) === canon || i.symbol === symbol),
+  );
+  const tradable = !!instrument?.id;
 
-  const [product, setProduct] = useState(isFno ? 'Intraday' : 'Delivery');
+  const [product, setProduct] = useState('Delivery');
   const [orderType, setOrderType] = useState('Market');
   const [qty, setQty] = useState('1');
-  const [price, setPrice] = useState(parsedLtp ? parsedLtp.toFixed(2) : '');
+  const [price, setPrice] = useState(routePrice ? routePrice.toFixed(2) : '');
+  const [submitting, setSubmitting] = useState(false);
 
   const isBuy = side === 'BUY';
-  const productOptions = isFno ? ['Intraday', 'Normal', 'Cover'] : ['Delivery', 'Intraday', 'MTF'];
+  const productOptions = ['Delivery', 'Intraday'];
+  const orderTypes = ['Market', 'Limit'];
   const qtyNum = Math.max(1, Number(qty) || 1);
   const execPrice = orderType === 'Market' ? ltp : Number(price) || ltp;
   const orderValue = qtyNum * execPrice;
-  const marginFactor = isFno || product === 'Intraday' ? 0.2 : product === 'MTF' ? 0.25 : 1;
+  const marginFactor = product === 'Intraday' ? 0.2 : 1;
   const requiredMargin = orderValue * marginFactor;
 
   const pickOrderType = (t: string) => {
     setOrderType(t);
-    if (t !== 'Market' && !price) setPrice(ltp.toFixed(2));
+    if (t !== 'Market' && !price && ltp > 0) setPrice(ltp.toFixed(2));
+  };
+
+  const submit = async () => {
+    if (submitting) return;
+    if (!token) {
+      Alert.alert('Sign in required', 'Sign in with your Client ID to place orders.');
+      return;
+    }
+    if (!tradable || !instrument) {
+      Alert.alert(
+        'Not tradable',
+        'This contract is not in the tradable instrument list on the server, so an order cannot be placed for it.',
+      );
+      return;
+    }
+    if (!execPrice || execPrice <= 0) {
+      Alert.alert('Price unavailable', 'No live price is available for this instrument right now.');
+      return;
+    }
+    setSubmitting(true);
+    const res = await placeOrderRequest(token, {
+      instrument_id: instrument.id as string,
+      side,
+      type: orderType === 'Market' ? 'MARKET' : 'LIMIT',
+      product: product === 'Intraday' ? 'INTRADAY' : 'DELIVERY',
+      qty: qtyNum,
+      price: orderType === 'Market' ? undefined : execPrice,
+    });
+    setSubmitting(false);
+    if (!res.ok) {
+      Alert.alert('Order not placed', res.error || 'The server rejected the order.');
+      return;
+    }
+    const order = res.data.order;
+    navigation.navigate('OrderConfirmed', {
+      side,
+      symbol,
+      exchange,
+      qty: String(order?.qty ?? qtyNum),
+      price: fmtPrice(Number(order?.price ?? execPrice)),
+      orderType,
+      product,
+      status: String(order?.status || 'EXECUTED'),
+      orderId: order?.id,
+    });
   };
 
   return (
@@ -1516,15 +1467,25 @@ const OrderEntryScreen = ({ navigation, route }: any) => {
           <Text style={styles.orderSubtitle}>{exchange}</Text>
         </View>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Text style={styles.orderClose}>✕</Text>
+          <AppIcon name="✕" style={styles.orderClose} />
         </TouchableOpacity>
       </View>
 
       <View style={styles.orderLtpRow}>
-        <Text style={styles.orderLtp}>{fmtPrice(ltp)}</Text>
-        <Text style={[styles.orderChange, { color: colors.success }]}>
-          +₹{(ltp * 0.011).toFixed(2)} (+1.10%)
-        </Text>
+        <Text style={styles.orderLtp}>{ltp > 0 ? fmtPrice(ltp) : '—'}</Text>
+        {hasQuote && quote ? (
+          <Text
+            style={[
+              styles.orderChange,
+              { color: (quote.change || 0) >= 0 ? colors.success : colors.error },
+            ]}>
+            {(quote.change || 0) >= 0 ? '+' : '-'}₹{Math.abs(quote.change || 0).toFixed(2)} (
+            {(quote.change_pct || 0) >= 0 ? '+' : '-'}
+            {Math.abs(quote.change_pct || 0).toFixed(2)}%)
+          </Text>
+        ) : (
+          <Text style={styles.orderChange}>Live quote unavailable</Text>
+        )}
       </View>
 
       <View style={styles.segmentRow}>
@@ -1565,7 +1526,7 @@ const OrderEntryScreen = ({ navigation, route }: any) => {
       </View>
 
       <View style={styles.orderTypeRow}>
-        {['Market', 'Limit', 'SL', 'SL-M'].map(t => (
+        {orderTypes.map(t => (
           <TouchableOpacity
             key={t}
             style={[styles.orderTypeBtn, orderType === t && styles.orderTypeBtnActive]}
@@ -1588,25 +1549,34 @@ const OrderEntryScreen = ({ navigation, route }: any) => {
         </View>
         <View style={styles.orderSummaryRow}>
           <Text style={styles.orderSummaryLabel}>Available Balance</Text>
-          <Text style={[styles.orderSummaryValue, { color: colors.success }]}>₹0.00</Text>
+          <Text style={[styles.orderSummaryValue, { color: colors.success }]}>
+            {fundsLoading
+              ? 'Loading…'
+              : fundsError || !funds
+              ? 'Unavailable'
+              : formatRupees(funds.funds_available)}
+          </Text>
         </View>
       </View>
 
       <View style={styles.orderFooter}>
+        {!tradable && (
+          <Text style={[styles.orderSummaryLabel, { paddingHorizontal: 16, marginBottom: 6 }]}>
+            This contract is not in the tradable instrument list on the server.
+          </Text>
+        )}
         <TouchableOpacity
-          style={[styles.orderSubmitBtn, { backgroundColor: isBuy ? colors.success : colors.error }]}
-          onPress={() =>
-            navigation.navigate('OrderConfirmed', {
-              side,
-              symbol,
-              qty: String(qtyNum),
-              price: fmtPrice(execPrice),
-              orderType,
-              product,
-              status: orderType === 'Market' ? 'Executed' : 'Pending',
-            })
-          }>
-          <Text style={styles.orderSubmitText}>{side}</Text>
+          style={[
+            styles.orderSubmitBtn,
+            { backgroundColor: isBuy ? colors.success : colors.error, opacity: submitting ? 0.6 : 1 },
+          ]}
+          disabled={submitting}
+          onPress={submit}>
+          {submitting ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.orderSubmitText}>{side}</Text>
+          )}
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -1621,13 +1591,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 14,
   },
-  backArrow: { color: colors.text, fontSize: 24, marginRight: 16 },
-  headerTitle: { color: colors.text, fontSize: 18, fontWeight: 'bold' },
-  headerSubtitle: { color: colors.secondaryText, fontSize: 12, marginTop: 2 },
+  backArrow: { color: colors.text, fontSize: 20, marginRight: 16 },
+  headerTitle: { color: colors.text, fontSize: 15, fontWeight: 'bold' },
+  headerSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
 
   /* Chart */
-  chartLtp: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
-  chartChange: { color: colors.success, fontSize: 12, marginTop: 2 },
+  chartLtp: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  chartChange: { color: colors.success, fontSize: 10, marginTop: 2 },
   quickRow: { flexDirection: 'row', paddingHorizontal: 16, marginBottom: 10 },
   quickBtn: {
     backgroundColor: '#1b1f28',
@@ -1639,7 +1609,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   quickBtnHot: { borderColor: '#4a3b1a', backgroundColor: '#221d12' },
-  quickBtnText: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  quickBtnText: { color: colors.text, fontSize: 10, fontWeight: '600' },
   hScroll: { paddingHorizontal: 16, paddingBottom: 6 },
   rangeRow: { flexDirection: 'row', paddingHorizontal: 20, marginBottom: 12 },
   rangeBtn: {
@@ -1652,7 +1622,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1b1f28',
   },
   rangeBtnActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  rangeText: { color: colors.secondaryText, fontSize: 12 },
+  rangeText: { color: colors.secondaryText, fontSize: 10 },
   rangeTextActive: { color: colors.text, fontWeight: 'bold' },
   typeChip: {
     paddingHorizontal: 12,
@@ -1664,7 +1634,7 @@ const styles = StyleSheet.create({
     borderColor: '#252b37',
   },
   typeChipActive: { backgroundColor: '#1d2540', borderColor: colors.accent },
-  typeChipText: { color: colors.secondaryText, fontSize: 12 },
+  typeChipText: { color: colors.secondaryText, fontSize: 10 },
   typeChipTextActive: { color: colors.accent, fontWeight: 'bold' },
 
   chartCard: {
@@ -1683,8 +1653,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
-  chartCardType: { color: colors.text, fontSize: 13, fontWeight: 'bold' },
+  chartCardType: { color: colors.text, fontSize: 11, fontWeight: 'bold' },
   chartCardMeta: { color: colors.secondaryText, fontSize: 10 },
+  chartLoading: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(27,31,40,0.55)',
+  },
+  chartLoadingText: { color: colors.secondaryText, fontSize: 11, marginTop: 6 },
   gridLineAbs: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#262b36' },
   baselineAbs: {
     position: 'absolute',
@@ -1699,7 +1680,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 0,
     color: colors.secondaryText,
-    fontSize: 9,
+    fontSize: 10,
     backgroundColor: 'rgba(18,21,28,0.8)',
     paddingHorizontal: 4,
     borderRadius: 3,
@@ -1724,8 +1705,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 8,
   },
-  indicatorHead: { color: colors.text, fontSize: 13, fontWeight: 'bold' },
-  indicatorClear: { color: colors.accent, fontSize: 11, fontWeight: '600' },
+  indicatorHead: { color: colors.text, fontSize: 11, fontWeight: 'bold' },
+  indicatorClear: { color: colors.accent, fontSize: 10, fontWeight: '600' },
   indChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1737,7 +1718,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
     backgroundColor: '#171b24',
   },
-  indChipText: { color: colors.secondaryText, fontSize: 12 },
+  indChipText: { color: colors.secondaryText, fontSize: 10 },
 
   indPanel: {
     backgroundColor: '#1b1f28',
@@ -1750,8 +1731,8 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   indHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  indName: { color: colors.text, fontSize: 12, fontWeight: '700' },
-  indValue: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  indName: { color: colors.text, fontSize: 10, fontWeight: '700' },
+  indValue: { color: colors.text, fontSize: 10, fontWeight: '700' },
   indBlock: {
     borderTopWidth: 1,
     borderTopColor: '#252b37',
@@ -1759,7 +1740,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
     marginBottom: 8,
   },
-  indSub: { color: colors.secondaryText, fontSize: 11, marginTop: 5 },
+  indSub: { color: colors.secondaryText, fontSize: 10, marginTop: 5 },
   volRow: { flexDirection: 'row', alignItems: 'flex-end', height: 46, marginTop: 8 },
   gaugeTrack: {
     height: 8,
@@ -1778,7 +1759,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     marginLeft: -2,
   },
-  gaugeTick: { color: colors.secondaryText, fontSize: 9 },
+  gaugeTick: { color: colors.secondaryText, fontSize: 10 },
 
   infoGrid: {
     flexDirection: 'row',
@@ -1793,8 +1774,8 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     marginBottom: 8,
   },
-  infoLabel: { color: colors.secondaryText, fontSize: 12 },
-  infoValue: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  infoLabel: { color: colors.secondaryText, fontSize: 10 },
+  infoValue: { color: colors.text, fontSize: 10, fontWeight: '600' },
 
   footer: {
     flexDirection: 'row',
@@ -1806,7 +1787,7 @@ const styles = StyleSheet.create({
   btn: { flex: 0.48, padding: 15, borderRadius: 8, alignItems: 'center' },
   buyBtn: { backgroundColor: colors.success },
   sellBtn: { backgroundColor: colors.error },
-  btnText: { color: colors.text, fontWeight: 'bold', fontSize: 15 },
+  btnText: { color: colors.text, fontWeight: 'bold', fontSize: 13 },
 
   /* Option chain */
   scalperBtn: {
@@ -1817,7 +1798,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  scalperBtnText: { color: '#f5c542', fontSize: 12, fontWeight: 'bold' },
+  scalperBtnText: { color: '#f5c542', fontSize: 10, fontWeight: 'bold' },
   expChip: {
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -1828,7 +1809,7 @@ const styles = StyleSheet.create({
     borderColor: '#252b37',
   },
   expChipActive: { backgroundColor: '#1d2540', borderColor: colors.accent },
-  expChipText: { color: colors.secondaryText, fontSize: 12 },
+  expChipText: { color: colors.secondaryText, fontSize: 10 },
   expChipTextActive: { color: colors.accent, fontWeight: 'bold' },
 
   spotStrip: {
@@ -1845,8 +1826,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   spotLabel: { color: colors.secondaryText, fontSize: 10 },
-  spotVal: { color: colors.text, fontSize: 15, fontWeight: 'bold', marginTop: 2 },
-  spotChg: { color: colors.success, fontSize: 12, fontWeight: '700', marginRight: 12 },
+  spotVal: { color: colors.text, fontSize: 13, fontWeight: 'bold', marginTop: 2 },
+  spotChg: { color: colors.success, fontSize: 10, fontWeight: '700', marginRight: 12 },
   spotDivider: { width: 1, height: 28, backgroundColor: '#2c3342', marginRight: 12 },
 
   ocViewRow: {
@@ -1861,7 +1842,7 @@ const styles = StyleSheet.create({
   },
   ocViewBtn: { flex: 1, paddingVertical: 7, borderRadius: 8, alignItems: 'center' },
   ocViewBtnActive: { backgroundColor: colors.primary },
-  ocViewText: { color: colors.secondaryText, fontSize: 12 },
+  ocViewText: { color: colors.secondaryText, fontSize: 10 },
   ocViewTextActive: { color: colors.text, fontWeight: 'bold' },
 
   ocTableCard: {
@@ -1879,7 +1860,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 4,
   },
-  ocHeadSide: { flex: 1, fontSize: 11, fontWeight: 'bold' },
+  ocHeadSide: { flex: 1, fontSize: 10, fontWeight: 'bold' },
   ocHeadStrike: {
     width: 64,
     textAlign: 'center',
@@ -1896,7 +1877,7 @@ const styles = StyleSheet.create({
     borderBottomColor: '#2c3342',
   },
   ocLeg: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  ocColHead: { flex: 1, color: colors.secondaryText, fontSize: 9.5, textAlign: 'center' },
+  ocColHead: { flex: 1, color: colors.secondaryText, fontSize: 10, textAlign: 'center' },
   ocItmBg: { backgroundColor: 'rgba(38,166,154,0.07)' },
   ocRowBoth: {
     flexDirection: 'row',
@@ -1906,13 +1887,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#20252f',
   },
-  ocCell: { flex: 1, color: colors.text, fontSize: 10.5, textAlign: 'center' },
-  ocCellStrong: { flex: 1, color: colors.text, fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  ocCell: { flex: 1, color: colors.text, fontSize: 10, textAlign: 'center' },
+  ocCellStrong: { flex: 1, color: colors.text, fontSize: 10, fontWeight: '700', textAlign: 'center' },
   ocStrikeCell: { width: 64, alignItems: 'center' },
-  ocStrikeText: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
+  ocStrikeText: { color: colors.text, fontSize: 10, fontWeight: 'bold' },
   ocAtmText: {
     color: '#f5c542',
-    fontSize: 8,
+    fontSize: 10,
     fontWeight: 'bold',
     marginTop: 2,
     backgroundColor: '#3a3020',
@@ -1921,8 +1902,8 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     overflow: 'hidden',
   },
-  ocTapHint: { color: colors.secondaryText, fontSize: 8, marginTop: 2 },
-  ocItmText: { color: '#4fd1c5', fontSize: 8, fontWeight: 'bold', marginTop: 2 },
+  ocTapHint: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
+  ocItmText: { color: '#4fd1c5', fontSize: 10, fontWeight: 'bold', marginTop: 2 },
 
   ocSHeader: {
     flexDirection: 'row',
@@ -1935,7 +1916,7 @@ const styles = StyleSheet.create({
   ocSHead: {
     flex: 1,
     color: colors.secondaryText,
-    fontSize: 9.5,
+    fontSize: 10,
     textAlign: 'center',
     fontWeight: 'bold',
   },
@@ -1948,8 +1929,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#20252f',
   },
-  ocSVal: { flex: 1, color: colors.text, fontSize: 10.5, textAlign: 'center' },
-  ocSValStrong: { flex: 1, color: colors.text, fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  ocSVal: { flex: 1, color: colors.text, fontSize: 10, textAlign: 'center' },
+  ocSValStrong: { flex: 1, color: colors.text, fontSize: 10, fontWeight: '700', textAlign: 'center' },
 
   greeksWrap: {
     paddingHorizontal: 10,
@@ -1959,7 +1940,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#20252f',
   },
-  greeksTitle: { color: colors.secondaryText, fontSize: 11, fontWeight: '600', marginBottom: 8 },
+  greeksTitle: { color: colors.secondaryText, fontSize: 10, fontWeight: '600', marginBottom: 8 },
   greeksCard: {
     backgroundColor: '#1b1f28',
     borderRadius: 10,
@@ -1974,7 +1955,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 8,
   },
-  greeksLtp: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
+  greeksLtp: { color: colors.text, fontSize: 10, fontWeight: 'bold' },
   greeksGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   greeksCell: {
     width: '50%',
@@ -1983,17 +1964,17 @@ const styles = StyleSheet.create({
     paddingRight: 6,
     marginBottom: 5,
   },
-  greeksLabel: { color: colors.secondaryText, fontSize: 9.5 },
+  greeksLabel: { color: colors.secondaryText, fontSize: 10 },
   greeksValue: { color: colors.text, fontSize: 10, fontWeight: '600' },
-  greeksMeta: { color: colors.secondaryText, fontSize: 9.5, marginTop: 2 },
+  greeksMeta: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
   greeksBtnRow: { flexDirection: 'row', marginTop: 8 },
   legBtn: { flex: 1, borderRadius: 6, paddingVertical: 7, alignItems: 'center' },
-  legBtnText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
+  legBtnText: { color: '#fff', fontSize: 10, fontWeight: 'bold' },
 
   ocFootnote: {
     color: colors.secondaryText,
     fontSize: 10,
-    lineHeight: 15,
+    lineHeight: 13,
     marginHorizontal: 16,
     marginTop: 10,
   },
@@ -2006,12 +1987,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
   },
-  orderTitle: { fontSize: 18, fontWeight: 'bold' },
-  orderSubtitle: { color: colors.secondaryText, fontSize: 12, marginTop: 2 },
-  orderClose: { color: colors.text, fontSize: 20 },
+  orderTitle: { fontSize: 15, fontWeight: 'bold' },
+  orderSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
+  orderClose: { color: colors.text, fontSize: 17 },
   orderLtpRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginBottom: 20 },
-  orderLtp: { color: colors.text, fontSize: 22, fontWeight: 'bold', marginRight: 12 },
-  orderChange: { fontSize: 13 },
+  orderLtp: { color: colors.text, fontSize: 19, fontWeight: 'bold', marginRight: 12 },
+  orderChange: { fontSize: 11 },
   segmentRow: { flexDirection: 'row', paddingHorizontal: 20, marginBottom: 24 },
   segmentBtn: {
     paddingHorizontal: 16,
@@ -2021,16 +2002,16 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   segmentBtnActive: { backgroundColor: colors.primary },
-  segmentText: { color: colors.secondaryText, fontSize: 13 },
+  segmentText: { color: colors.secondaryText, fontSize: 11 },
   segmentTextActive: { color: colors.text, fontWeight: 'bold' },
   orderInputRow: { flexDirection: 'row', paddingHorizontal: 20, justifyContent: 'space-between' },
   orderInputBox: { width: '48%' },
-  orderLabel: { color: colors.secondaryText, fontSize: 12, marginBottom: 6 },
+  orderLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 6 },
   orderInput: {
     borderBottomWidth: 1,
     borderBottomColor: '#3a4152',
     color: colors.text,
-    fontSize: 18,
+    fontSize: 15,
     paddingBottom: 8,
   },
   orderTypeRow: { flexDirection: 'row', paddingHorizontal: 20, marginTop: 24, marginBottom: 13 },
@@ -2042,7 +2023,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#12151c',
   },
   orderTypeBtnActive: { backgroundColor: '#2c3342' },
-  orderTypeText: { color: colors.secondaryText, fontSize: 12 },
+  orderTypeText: { color: colors.secondaryText, fontSize: 10 },
   orderTypeTextActive: { color: colors.text, fontWeight: 'bold' },
   orderSummary: {
     margin: 20,
@@ -2051,11 +2032,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   orderSummaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 },
-  orderSummaryLabel: { color: colors.secondaryText, fontSize: 13 },
-  orderSummaryValue: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  orderSummaryLabel: { color: colors.secondaryText, fontSize: 11 },
+  orderSummaryValue: { color: colors.text, fontSize: 11, fontWeight: '600' },
   orderFooter: { marginTop: 'auto', padding: 20 },
   orderSubmitBtn: { padding: 16, borderRadius: 8, alignItems: 'center' },
-  orderSubmitText: { color: colors.text, fontWeight: 'bold', fontSize: 16 },
+  orderSubmitText: { color: colors.text, fontWeight: 'bold', fontSize: 14 },
 });
 
 export { ChartScreen, OptionChainScreen, OrderEntryScreen };

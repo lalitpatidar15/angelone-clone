@@ -213,7 +213,7 @@ function buildQuery(params: Record<string, string | number | undefined | null>):
  * GET a JSON endpoint with a timeout. Never throws - callers get
  * `{ ok: false, error }` so the UI can silently fall back to demo data.
  */
-async function getJson<T>(
+export async function getJson<T>(
   path: string,
   params?: Record<string, string | number | undefined | null>,
   timeoutMs = MARKET_REQUEST_TIMEOUT_MS,

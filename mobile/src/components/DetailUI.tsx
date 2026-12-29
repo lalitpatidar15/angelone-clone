@@ -1,11 +1,17 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+} from 'react-native';
 import { colors } from '../theme/colors';
+import AppIcon from './Icon';
+import Text from './AppText';
 
 export const DetailHeader = ({ navigation, title, right }: any) => (
   <View style={styles.header}>
     <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-      <Text style={styles.backArrow}>←</Text>
+      <AppIcon name="←" style={styles.backArrow} />
     </TouchableOpacity>
     <Text style={styles.headerTitle} numberOfLines={1}>
       {title}
@@ -25,10 +31,12 @@ export const DetailRow = ({ label, value, onPress, last, valueColor }: any) => (
     disabled={!onPress}
     activeOpacity={0.7}>
     <Text style={styles.rowLabel}>{label}</Text>
-    <Text style={[styles.rowValue, valueColor ? { color: valueColor } : null]}>
-      {value}
-      {onPress ? ' ›' : ''}
-    </Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <Text style={[styles.rowValue, valueColor ? { color: valueColor } : null]}>{value}</Text>
+      {onPress ? (
+        <AppIcon name="chevronRight" size={14} color={colors.secondaryText} style={{ marginLeft: 4 }} />
+      ) : null}
+    </View>
   </TouchableOpacity>
 );
 
@@ -48,7 +56,7 @@ export const OutlineButton = ({ title, onPress, style }: any) => (
 
 export const EmptyState = ({ icon, title, subtitle, children }: any) => (
   <View style={styles.empty}>
-    {!!icon && <Text style={styles.emptyIcon}>{icon}</Text>}
+    {!!icon && <AppIcon name={icon} style={styles.emptyIcon} />}
     <Text style={styles.emptyTitle}>{title}</Text>
     {!!subtitle && <Text style={styles.emptySubtitle}>{subtitle}</Text>}
     {children}
@@ -80,13 +88,13 @@ export const Pill = ({ label, tone = 'green' }: any) => {
 export const detailStyles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: 16, paddingBottom: 40 },
-  intro: { color: colors.secondaryText, fontSize: 13, lineHeight: 20, marginBottom: 16 },
-  sectionTitle: { color: colors.text, fontSize: 15, fontWeight: 'bold', marginTop: 10, marginBottom: 10 },
-  note: { color: colors.secondaryText, fontSize: 12, lineHeight: 18, marginTop: 4, marginBottom: 12 },
+  intro: { color: colors.secondaryText, fontSize: 11, lineHeight: 18, marginBottom: 16 },
+  sectionTitle: { color: colors.text, fontSize: 13, fontWeight: 'bold', marginTop: 10, marginBottom: 10 },
+  note: { color: colors.secondaryText, fontSize: 10, lineHeight: 16, marginTop: 4, marginBottom: 12 },
   bulletRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 },
-  bulletDot: { color: colors.accent, fontSize: 14, marginRight: 8, lineHeight: 20 },
-  bulletText: { color: colors.text, fontSize: 13, lineHeight: 20, flex: 1 },
-  disclaimer: { color: colors.secondaryText, fontSize: 11, lineHeight: 17, marginTop: 8, marginBottom: 20 },
+  bulletDot: { color: colors.accent, fontSize: 12, marginRight: 8, lineHeight: 18 },
+  bulletText: { color: colors.text, fontSize: 11, lineHeight: 18, flex: 1 },
+  disclaimer: { color: colors.secondaryText, fontSize: 10, lineHeight: 15, marginTop: 8, marginBottom: 20 },
 });
 
 const styles = StyleSheet.create({
@@ -97,8 +105,8 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   backBtn: { paddingRight: 14 },
-  backArrow: { color: colors.text, fontSize: 24 },
-  headerTitle: { color: colors.text, fontSize: 20, fontWeight: 'bold', flex: 1 },
+  backArrow: { color: colors.text, fontSize: 20 },
+  headerTitle: { color: colors.text, fontSize: 17, fontWeight: 'bold', flex: 1 },
   headerRight: { marginLeft: 8 },
 
   card: {
@@ -117,8 +125,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#252b37',
   },
-  rowLabel: { color: colors.text, fontSize: 14, flex: 1, paddingRight: 10 },
-  rowValue: { color: colors.secondaryText, fontSize: 13, fontWeight: '600', maxWidth: '60%', textAlign: 'right' },
+  rowLabel: { color: colors.text, fontSize: 12, flex: 1, paddingRight: 10 },
+  rowValue: { color: colors.secondaryText, fontSize: 11, fontWeight: '600', maxWidth: '60%', textAlign: 'right' },
 
   primaryBtn: {
     backgroundColor: colors.accent,
@@ -128,7 +136,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
     marginBottom: 12,
   },
-  primaryBtnText: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  primaryBtnText: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
   outlineBtn: {
     borderWidth: 1,
     borderColor: colors.accent,
@@ -139,12 +147,12 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 12,
   },
-  outlineBtnText: { color: colors.accent, fontSize: 13, fontWeight: 'bold' },
+  outlineBtnText: { color: colors.accent, fontSize: 11, fontWeight: 'bold' },
 
   empty: { alignItems: 'center', paddingTop: 50, paddingBottom: 20, paddingHorizontal: 16 },
-  emptyIcon: { fontSize: 44, marginBottom: 16 },
-  emptyTitle: { color: colors.text, fontSize: 18, fontWeight: 'bold', textAlign: 'center', marginBottom: 10 },
-  emptySubtitle: { color: colors.secondaryText, fontSize: 13, textAlign: 'center', lineHeight: 20 },
+  emptyIcon: { fontSize: 37, marginBottom: 16 },
+  emptyTitle: { color: colors.text, fontSize: 15, fontWeight: 'bold', textAlign: 'center', marginBottom: 10 },
+  emptySubtitle: { color: colors.secondaryText, fontSize: 11, textAlign: 'center', lineHeight: 18 },
 
   chip: {
     borderWidth: 1,
@@ -156,7 +164,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   chipActive: { borderColor: colors.accent, backgroundColor: '#1d2540' },
-  chipText: { color: colors.secondaryText, fontSize: 13 },
+  chipText: { color: colors.secondaryText, fontSize: 11 },
   chipTextActive: { color: colors.accent, fontWeight: 'bold' },
 
   pill: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' },

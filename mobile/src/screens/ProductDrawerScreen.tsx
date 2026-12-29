@@ -1,15 +1,16 @@
 import React from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   ScrollView,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
 
 const PRODUCTS_ROW_1 = [
   { label: 'Stocks', icon: '📊', badge: '' },
@@ -60,7 +61,7 @@ const TILE_ACTIONS: Record<string, { tab?: string; stack?: string; params?: any 
 const ProductTile = ({ label, icon, badge, onPress }: any) => (
   <TouchableOpacity style={styles.tile} onPress={onPress}>
     <View style={styles.tileIconCircle}>
-      <Text style={styles.tileIcon}>{icon}</Text>
+      <AppIcon name={icon} style={styles.tileIcon} />
       {!!badge && (
         <View style={styles.tileBadge}>
           <Text style={styles.tileBadgeText}>{badge}</Text>
@@ -88,7 +89,7 @@ const ProductDrawerScreen = ({ navigation }: any) => {
 
     <View style={styles.sheet}>
       <TouchableOpacity style={styles.closeBtn} onPress={() => navigation.goBack()}>
-        <Text style={styles.closeText}>✕</Text>
+        <AppIcon name="✕" style={styles.closeText} />
       </TouchableOpacity>
 
       <ScrollView showsVerticalScrollIndicator={false}>
@@ -133,10 +134,10 @@ const styles = StyleSheet.create({
     minHeight: '55%',
   },
   closeBtn: { alignSelf: 'flex-end', padding: 8 },
-  closeText: { color: colors.text, fontSize: 22 },
+  closeText: { color: colors.text, fontSize: 19 },
   sectionTitle: {
     color: colors.text,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
     marginTop: 8,
   },
@@ -152,7 +153,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 8,
   },
-  tileIcon: { fontSize: 22 },
+  tileIcon: { fontSize: 19 },
   tileBadge: {
     position: 'absolute',
     top: -4,
@@ -166,7 +167,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
   },
   tileBadgeText: { color: '#fff', fontSize: 10, fontWeight: 'bold' },
-  tileLabel: { color: colors.text, fontSize: 12, textAlign: 'center' },
+  tileLabel: { color: colors.text, fontSize: 10, textAlign: 'center' },
 });
 
 export default ProductDrawerScreen;

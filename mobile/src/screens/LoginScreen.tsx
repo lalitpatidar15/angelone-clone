@@ -1,59 +1,49 @@
 import React from 'react';
 import {
   View,
-  Text,
-  TextInput,
   TouchableOpacity,
   StyleSheet,
-  SafeAreaView,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
+import AppIcon from '../components/Icon';
 
-const LoginScreen =  ({ navigation }: any) => {
+const LoginScreen = ({ navigation }: any) => {
   return (
     <SafeAreaView style={globalStyles.container}>
       <StatusBar barStyle="light-content" />
-      
+
       <View style={styles.header}>
         <Text style={styles.logo}>AngelOne</Text>
-        <Text style={styles.trusted}>Trusted by 3.5 Crore+ Indians</Text>
       </View>
 
-      <View style={styles.illustrationPlaceholder} />
-
-      <Text style={styles.title}>100% Paperless KYC</Text>
-      <Text style={styles.subtitle}>
-        Invest & trade in Mutual Funds, Stocks, IPOs, ETFs, F&O, SGBs, Commodities & Currencies
-      </Text>
-
-      <View style={styles.dots}>
-        <View style={[styles.dot, styles.activeDot]} />
-        <View style={styles.dot} />
-        <View style={styles.dot} />
-        <View style={styles.dot} />
+      <View style={styles.heroArea}>
+        <View style={styles.illustration}>
+          <AppIcon name="lineChart" size={44} color={colors.accent} />
+        </View>
+        <Text style={styles.title}>Welcome</Text>
+        <Text style={styles.subtitle}>
+          Live market data comes from the server (Angel One / public feeds). Sign in with your
+          Client ID to view your account data.
+        </Text>
       </View>
 
-      <Text style={styles.label}>Mobile Number</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Enter mobile number"
-        placeholderTextColor={colors.secondaryText}
-        keyboardType="phone-pad"
-      />
-
-      <Text style={styles.footerText}>
-        By clicking Next, I agree to the <Text style={styles.link}>AOL T&C</Text> and <Text style={styles.link}>AFAPL T&C</Text>. This page...
-        <Text style={styles.readMore}>READ MORE</Text>
-      </Text>
-
-      <TouchableOpacity style={styles.nextButton} onPress={() => navigation.navigate('Otp')}>
-        <Text style={styles.nextButtonText}>NEXT</Text>
+      <TouchableOpacity style={styles.nextButton} onPress={() => navigation.navigate('ClientId')}>
+        <Text style={styles.nextButtonText}>LOGIN VIA CLIENT ID</Text>
       </TouchableOpacity>
 
-      <TouchableOpacity onPress={() => navigation.navigate('ClientId')}>
-        <Text style={styles.loginClientText}>Login Via Client ID</Text>
+      <TouchableOpacity
+        onPress={() =>
+          Alert.alert(
+            'New account',
+            'Account opening and KYC are not available in this build.',
+          )
+        }>
+        <Text style={styles.newAccountText}>New to Angel One? Open an account</Text>
       </TouchableOpacity>
     </SafeAreaView>
   );
@@ -64,98 +54,61 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 40,
+    marginBottom: 20,
     padding: 20,
   },
   logo: {
     color: colors.text,
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
   },
-  trusted: {
-    color: colors.secondaryText,
-    fontSize: 12,
+  heroArea: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
   },
-  illustrationPlaceholder: {
-    height: 200,
+  illustration: {
+    width: 96,
+    height: 96,
+    borderRadius: 24,
     backgroundColor: colors.card,
-    borderRadius: 20,
-    marginBottom: 30,
-    marginHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 24,
   },
   title: {
     color: colors.text,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: 'bold',
     textAlign: 'center',
     marginBottom: 10,
   },
   subtitle: {
     color: colors.secondaryText,
-    textAlign: 'center',
-    marginBottom: 20,
-    paddingHorizontal: 10,
-  },
-  dots: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginBottom: 30,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#333',
-    marginHorizontal: 4,
-  },
-  activeDot: {
-    backgroundColor: colors.accent,
-  },
-  label: {
-    color: colors.secondaryText,
-    marginBottom: 10,
-    marginHorizontal: 20,
-  },
-  input: {
-    backgroundColor: colors.card,
-    color: colors.text,
-    padding: 15,
-    borderRadius: 10,
-    marginBottom: 30,
-    borderWidth: 1,
-    borderColor: '#333',
-    marginHorizontal: 20,
-  },
-  footerText: {
-    color: colors.secondaryText,
     fontSize: 12,
+    lineHeight: 18,
     textAlign: 'center',
-    marginBottom: 20,
-    paddingHorizontal: 20,
-  },
-  link: {
-    color: colors.accent,
-  },
-  readMore: {
-    color: colors.accent,
-    fontWeight: 'bold',
   },
   nextButton: {
-    backgroundColor: '#2d3340',
-    padding: 15,
+    backgroundColor: colors.accent,
+    paddingVertical: 15,
     borderRadius: 10,
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
     marginHorizontal: 20,
   },
   nextButtonText: {
-    color: colors.secondaryText,
+    color: '#fff',
     fontWeight: 'bold',
+    fontSize: 13,
   },
-  loginClientText: {
+  newAccountText: {
     color: colors.accent,
-    fontWeight: 'bold',
+    fontSize: 12,
+    fontWeight: '600',
     textAlign: 'center',
+    marginBottom: 18,
   },
 });
 

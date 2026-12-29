@@ -1,20 +1,36 @@
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
   TextInput,
-  SafeAreaView,
   StatusBar,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
-import { MUTUAL_FUNDS, OPTION_CHAIN } from '../constants/data';
 import { useMarketData } from '../store/MarketDataContext';
 import { useStockLists, useIndexList } from '../store/useStockLists';
-import { formatNumber, formatSigned, formatSignedPct } from '../api/market';
+import {
+  formatNumber,
+  formatSigned,
+  formatSignedPct,
+  fetchLiveOptionChain,
+  LiveOptionChain,
+} from '../api/market';
+import { fetchMutualFunds } from '../api/content';
+import {
+  fetchFunds,
+  fetchOrders,
+  fetchPortfolioSummary,
+  fetchPositions,
+  formatRupees,
+} from '../api/account';
+import { useContent } from '../store/useContent';
+import { useAccountData } from '../store/SessionContext';
+import AppIcon from './Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from './AppText';
 
 /* -------------------------------------------------------------------------- */
 /*                             REUSABLE SECTION                               */
@@ -61,7 +77,7 @@ const IndexStrip = () => {
 /* -------------------------------------------------------------------------- */
 /*                               WATCHLIST                                    */
 /* -------------------------------------------------------------------------- */
-const WATCH_TABS = ['Options', 'mywatchlist', 'buzzingstocks', 'ANKIT'];
+const WATCH_TABS = ['Options', 'mywatchlist', 'buzzingstocks', 'Watchlist'];
 
 const TAG_STYLES: Record<string, { bg: string; fg: string }> = {
   ITM: { bg: '#14342c', fg: '#4fd1c5' },
@@ -69,7 +85,22 @@ const TAG_STYLES: Record<string, { bg: string; fg: string }> = {
   OTM: { bg: '#1d2540', fg: '#8aa4ff' },
 };
 
-const WatchlistOptionsView = ({ navigation, side, setSide }: any) => (
+const expiryChipLabel = (iso?: string | null) => {
+  if (!iso) return '—';
+  const d = new Date(`${iso}T00:00:00+05:30`);
+  if (!Number.isFinite(d.getTime())) return iso;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${String(d.getDate()).padStart(2, '0')} ${months[d.getMonth()]}`;
+};
+
+const WatchlistOptionsView = ({ navigation, side, setSide }: any) => {
+  const [indexKey, setIndexKey] = useState('NIFTY');
+  const { data, loading, error } = useContent(() => fetchLiveOptionChain(indexKey), [indexKey]);
+  const chain = data as LiveOptionChain | null;
+  const rows = chain?.rows || [];
+  const spot = Number(chain?.spot) || 0;
+  const atm = Number(chain?.atmStrike) || 0;
+  return (
   <View style={{ flex: 1 }}>
     <View style={styles.optionControls}>
       <View style={styles.callPutToggle}>
@@ -84,33 +115,55 @@ const WatchlistOptionsView = ({ navigation, side, setSide }: any) => (
           <Text style={[styles.callPutText, side === 'PUT' && styles.callPutTextActive]}>PUT</Text>
         </TouchableOpacity>
       </View>
-      <TouchableOpacity style={styles.indexPillActive}>
-        <Text style={styles.indexPillActiveText}>NIFTY</Text>
+      <TouchableOpacity
+        style={indexKey === 'NIFTY' ? styles.indexPillActive : styles.indexPillInactive}
+        onPress={() => setIndexKey('NIFTY')}>
+        <Text style={indexKey === 'NIFTY' ? styles.indexPillActiveText : styles.indexPillInactiveText}>NIFTY</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={styles.expirySelect}>
-        <Text style={styles.expirySelectText}>08 Dec ⌄</Text>
-      </TouchableOpacity>
+      <View style={styles.expirySelect}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={styles.expirySelectText}>{expiryChipLabel(chain?.expiry)}</Text>
+          <AppIcon name="chevronDown" size={14} color={colors.text} style={{ marginLeft: 4 }} />
+        </View>
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }}>
-        <TouchableOpacity style={styles.indexPillInactive}>
-          <Text style={styles.indexPillInactiveText}>SENSEX</Text>
+        <TouchableOpacity
+          style={indexKey === 'SENSEX' ? styles.indexPillActive : styles.indexPillInactive}
+          onPress={() => setIndexKey('SENSEX')}>
+          <Text style={indexKey === 'SENSEX' ? styles.indexPillActiveText : styles.indexPillInactiveText}>SENSEX</Text>
         </TouchableOpacity>
       </ScrollView>
     </View>
 
     <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
-      {OPTION_CHAIN.map((opt, idx) => {
-        const tagStyle = TAG_STYLES[opt.tag] || TAG_STYLES.OTM;
-        const contract = side === 'CALL' ? opt.expiry : opt.expiry.replace(' CE', ' PE');
-        const up = side === 'CALL' ? opt.up : !opt.up;
-        const ltp = opt.ltp;
-        const change = opt.change;
+      {(loading || error || !rows.length) && (
+        <Text style={[styles.stockExchange, { paddingHorizontal: 16, paddingVertical: 14 }]}>
+          {loading ? 'Loading live option chain…' : error ? 'Live option chain unavailable right now' : 'No contracts available'}
+        </Text>
+      )}
+      {rows.map((row, idx) => {
+        const leg = side === 'CALL' ? row.ce : row.pe;
+        const tag = atm > 0 && row.strike === atm
+          ? 'ATM'
+          : side === 'CALL'
+          ? row.strike < spot
+            ? 'ITM'
+            : 'OTM'
+          : row.strike > spot
+          ? 'ITM'
+          : 'OTM';
+        const tagStyle = TAG_STYLES[tag] || TAG_STYLES.OTM;
+        const contract = `${expiryChipLabel(chain?.expiry)} ${formatNumber(row.strike, 0)} ${side === 'CALL' ? 'CE' : 'PE'}`;
+        const up = Number(leg.change) >= 0;
+        const ltp = `₹${formatNumber(leg.ltp)}`;
+        const change = `${formatSigned(leg.change)} (${formatSignedPct(leg.changePct)})`;
         return (
           <TouchableOpacity
-            key={idx}
+            key={`${row.strike}-${idx}`}
             style={styles.stockRow}
             onPress={() =>
               navigation.navigate('StockDetail', {
-                symbol: 'NIFTY',
+                symbol: indexKey,
                 exchange: contract,
                 price: ltp,
                 change,
@@ -119,17 +172,23 @@ const WatchlistOptionsView = ({ navigation, side, setSide }: any) => (
             }>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={styles.stockSymbol}>{opt.symbol}</Text>
+                <Text style={styles.stockSymbol}>{indexKey}</Text>
                 <View style={[styles.optionTag, { backgroundColor: tagStyle.bg }]}>
-                  <Text style={[styles.optionTagText, { color: tagStyle.fg }]}>{opt.tag}</Text>
+                  <Text style={[styles.optionTagText, { color: tagStyle.fg }]}>{tag}</Text>
                 </View>
               </View>
               <Text style={styles.stockExchange}>{contract}</Text>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
-              <Text style={[styles.stockPrice, { color: up ? '#2fd6a3' : colors.error }]}>
-                {ltp} {up ? '▲' : '▼'}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={[styles.stockPrice, { color: up ? '#2fd6a3' : colors.error }]}>{ltp}</Text>
+                <AppIcon
+                  name={up ? 'arrowUp' : 'arrowDown'}
+                  size={11}
+                  color={up ? '#2fd6a3' : colors.error}
+                  style={{ marginLeft: 3 }}
+                />
+              </View>
               <Text style={styles.stockChange}>{change}</Text>
             </View>
           </TouchableOpacity>
@@ -142,19 +201,26 @@ const WatchlistOptionsView = ({ navigation, side, setSide }: any) => (
       <TouchableOpacity
         style={styles.optionBottomBtn}
         onPress={() => navigation.navigate('Chart')}>
-        <Text style={styles.optionBottomText}>📊  Charts</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <AppIcon name="charts" size={16} color={colors.text} style={{ marginRight: 6 }} />
+          <Text style={styles.optionBottomText}>Charts</Text>
+        </View>
       </TouchableOpacity>
       <TouchableOpacity
         style={styles.optionBottomBtn}
         onPress={() => navigation.navigate('OptionChain')}>
-        <Text style={styles.optionBottomText}>🔗  Option Chain</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <AppIcon name="link" size={16} color={colors.text} style={{ marginRight: 6 }} />
+          <Text style={styles.optionBottomText}>Option Chain</Text>
+        </View>
       </TouchableOpacity>
     </View>
   </View>
-);
+  );
+};
 
 const WatchlistScreen =  ({ navigation }: any) => {
-  const [activeTab, setActiveTab] = useState('ANKIT');
+  const [activeTab, setActiveTab] = useState('Watchlist');
   const [optionSide, setOptionSide] = useState('CALL');
   const { getQuote } = useMarketData();
   const { WATCHLIST_STOCKS, BUZZING_STOCKS, MY_WATCHLIST_STOCKS } = useStockLists();
@@ -171,7 +237,7 @@ const WatchlistScreen =  ({ navigation }: any) => {
       <StatusBar barStyle="light-content" />
 
       <TouchableOpacity style={styles.searchWrap} onPress={() => navigation.navigate('Search')}>
-        <Text style={styles.searchIcon}>🔍</Text>
+        <AppIcon name="🔍" style={styles.searchIcon} />
         <Text style={[styles.searchInput, { color: colors.secondaryText }]}>Search for Nifty, Sensex</Text>
       </TouchableOpacity>
 
@@ -209,29 +275,28 @@ const WatchlistScreen =  ({ navigation }: any) => {
               <TouchableOpacity
                 style={styles.elssClose}
                 onPress={() => navigation.navigate('Search', { filter: 'Mutual Funds', query: 'ELSS' })}>
-                <Text style={styles.elssCloseText}>✕</Text>
+                <AppIcon name="✕" style={styles.elssCloseText} />
               </TouchableOpacity>
               <Text style={styles.elssTitle}>One habit for two values:</Text>
-              <Text style={styles.elssLine}>✅ Disciplined Investing (SIP)</Text>
-              <Text style={styles.elssLine}>✅ 80C tax saving (ELSS)</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <AppIcon name="circleCheck" size={14} color={colors.success} style={{ marginRight: 6 }} />
+                <Text style={styles.elssLine}>Disciplined Investing (SIP)</Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <AppIcon name="circleCheck" size={14} color={colors.success} style={{ marginRight: 6 }} />
+                <Text style={styles.elssLine}>80C tax saving (ELSS)</Text>
+              </View>
               <TouchableOpacity
                 style={styles.elssLinkWrap}
-                onPress={() =>
-                  navigation.navigate('SipSetup', {
-                    name: 'HDFC Pharma and Healthcare Fund',
-                    mode: 'SIP',
-                    minSip: '₹100',
-                    returns: '30%',
-                  })
-                }>
-                <Text style={styles.elssLink}>GROW TODAY!</Text>
+                onPress={() => navigation.navigate('Search', { filter: 'Mutual Funds', query: 'ELSS' })}>
+                <Text style={styles.elssLink}>EXPLORE ELSS FUNDS</Text>
               </TouchableOpacity>
             </View>
           )}
 
           <View style={styles.sortRow}>
             <Text style={styles.sortText}>Sort & Filter</Text>
-            <Text style={styles.sortIcon}>⇅</Text>
+            <AppIcon name="⇅" style={styles.sortIcon} />
           </View>
 
           {stocks.map(stock => {
@@ -295,6 +360,23 @@ const TOOLS = [
 const PortfolioScreen =  ({ navigation }: any) => {
   const [tab, setTab] = useState('Overview');
   const [mfFilter, setMfFilter] = useState('All');
+  const { data: mfData, loading: mfLoading, error: mfError } = useContent(
+    () => fetchMutualFunds('', 8, '3y'),
+    [],
+  );
+  const { data: summary, loading: summaryLoading, error: summaryError } = useAccountData(
+    fetchPortfolioSummary,
+    [],
+  );
+  const { data: accountFunds } = useAccountData(fetchFunds, []);
+  const holdings = summary?.holdings || [];
+  const positions = summary?.positions || [];
+  const totals = summary?.totals;
+  const allFunds = mfData || [];
+  const topFund = allFunds[0] || null;
+  const funds = allFunds.filter(
+    f => mfFilter === 'All' || new RegExp(mfFilter, 'i').test(`${f.name} ${f.category}`),
+  );
 
   return (
     <SafeAreaView style={globalStyles.container}>
@@ -304,10 +386,10 @@ const PortfolioScreen =  ({ navigation }: any) => {
         <Text style={styles.screenTitle}>Holdings</Text>
         <View style={{ flexDirection: 'row' }}>
           <TouchableOpacity style={styles.headerIconBtn} onPress={() => navigation.navigate('Search')}>
-            <Text style={styles.headerIcon}>🔍</Text>
+            <AppIcon name="🔍" style={styles.headerIcon} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.headerIconBtn} onPress={() => navigation.navigate('DownloadReports')}>
-            <Text style={styles.headerIcon}>⭳</Text>
+            <AppIcon name="⭳" style={styles.headerIcon} />
           </TouchableOpacity>
         </View>
       </View>
@@ -324,6 +406,24 @@ const PortfolioScreen =  ({ navigation }: any) => {
       {/* OVERVIEW */}
       {tab === 'Overview' && (
         <ScrollView showsVerticalScrollIndicator={false}>
+          {summaryLoading ? (
+            <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginBottom: 12 }]}>
+              Loading your account data…
+            </Text>
+          ) : summaryError ? (
+            <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginBottom: 12 }]}>
+              Account data unavailable from server
+            </Text>
+          ) : (
+            <View style={styles.mfCard}>
+              <Text style={styles.mfCardSubtitle}>Total holdings value</Text>
+              <Text style={styles.mfValue}>{formatRupees(totals?.holdingsValue)}</Text>
+              <Text style={styles.mfCardSubtitle}>
+                Available funds {accountFunds ? formatRupees(accountFunds.funds_available) : '—'} • P&L{' '}
+                {formatRupees((totals?.holdingsPnl || 0) + (totals?.positionsPnl || 0))}
+              </Text>
+            </View>
+          )}
           <OverviewRow
             title="EQUITY"
             subtitle="Explore top equity picks"
@@ -348,10 +448,11 @@ const PortfolioScreen =  ({ navigation }: any) => {
             cta="START A SIP"
             onPress={() =>
               navigation.navigate('SipSetup', {
-                name: 'HDFC Pharma and Healthcare Fund',
+                name: topFund?.name,
+                code: topFund?.code,
                 mode: 'SIP',
-                minSip: '₹100',
-                returns: '30%',
+                minSip: topFund?.minSip,
+                returns: topFund?.returns,
               })
             }
           />
@@ -373,7 +474,7 @@ const PortfolioScreen =  ({ navigation }: any) => {
                   if (tool.label === 'Calculators') navigation.navigate('Calculators');
                   if (tool.label === 'Goal Planner') navigation.navigate('GoalPlanner');
                 }}>
-                <Text style={styles.toolIcon}>{tool.icon}</Text>
+                <AppIcon name={tool.icon} style={styles.toolIcon} />
                 <Text style={styles.toolLabel}>{tool.label}</Text>
               </TouchableOpacity>
             ))}
@@ -384,36 +485,79 @@ const PortfolioScreen =  ({ navigation }: any) => {
 
       {/* EQUITY */}
       {tab === 'Equity' && (
-        <View style={styles.emptyWrap}>
-          <View style={styles.promoNote}>
-            <Text style={styles.promoNoteText}>
-              International funds are back, don't miss out! Google, Microsoft, and more, from Rs. 100.
+        <ScrollView showsVerticalScrollIndicator={false}>
+          {summaryLoading && (
+            <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginBottom: 12 }]}>
+              Loading your holdings from server…
             </Text>
-            <TouchableOpacity onPress={() => navigation.navigate('UsStocks')}>
-              <Text style={styles.promoNoteLink}>INVEST IN US STOCKS</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyIcon}>📄</Text>
-            <Text style={styles.emptyTitle}>You don't have any stocks right now</Text>
-            <Text style={styles.emptySubtitle}>Buy a stock to add it to your portfolio</Text>
-            <TouchableOpacity
-              style={styles.outlineBtn}
-              onPress={() => navigation.navigate('StockCollections')}>
-              <Text style={styles.outlineBtnText}>VIEW STOCK COLLECTIONS</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.outlineBtn}
-              onPress={() => navigation.navigate('InvestmentBaskets')}>
-              <Text style={styles.outlineBtnText}>EXPLORE INVESTMENT BASKETS</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.outlineBtn}
-              onPress={() => navigation.navigate('Bonds')}>
-              <Text style={styles.outlineBtnText}>INVEST IN CORPORATE BONDS</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+          )}
+          {summaryError && !summaryLoading && (
+            <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginBottom: 12 }]}>
+              Your holdings could not be loaded from the server right now.
+            </Text>
+          )}
+          {!summaryLoading && !summaryError && holdings.length > 0 && (
+            <View style={styles.mfListCard}>
+              <View style={styles.mfListHeader}>
+                <Text style={styles.mfListCount}>{holdings.length} Holdings</Text>
+                <Text style={styles.mfSortText}>
+                  Value {formatRupees(totals?.holdingsValue)}
+                </Text>
+              </View>
+              {holdings.map((h, idx) => {
+                const pnl = h.pnl || 0;
+                const up = pnl >= 0;
+                return (
+                  <TouchableOpacity
+                    key={h.id}
+                    style={[styles.stockRow, idx === holdings.length - 1 && { borderBottomWidth: 0 }]}
+                    onPress={() =>
+                      navigation.navigate('StockDetail', {
+                        symbol: h.symbol || '',
+                        exchange: h.exchange || 'NSE',
+                        price: `₹${formatNumber(h.ltp || 0)}`,
+                        change: h.change_pct != null ? formatSignedPct(h.change_pct) : '—',
+                        up: (h.change_pct || 0) >= 0,
+                      })
+                    }>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.stockSymbol}>{h.symbol || '—'}</Text>
+                      <Text style={styles.stockExchange}>
+                        Qty {h.qty} • Avg ₹{formatNumber(h.avg_price)}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.stockPrice}>₹{formatNumber(h.ltp || 0)}</Text>
+                      <Text style={[styles.stockChange, { color: up ? colors.success : colors.error }]}>
+                        {formatRupees(pnl)} ({formatSignedPct(h.pnl_pct || 0)})
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+          {!summaryLoading && !summaryError && holdings.length === 0 && (
+            <View style={styles.emptyWrap}>
+              <View style={styles.emptyBox}>
+                <AppIcon name="📄" style={styles.emptyIcon} />
+                <Text style={styles.emptyTitle}>You don't have any stocks right now</Text>
+                <Text style={styles.emptySubtitle}>Buy a stock to add it to your portfolio</Text>
+                <TouchableOpacity
+                  style={styles.outlineBtn}
+                  onPress={() => navigation.navigate('StockCollections')}>
+                  <Text style={styles.outlineBtnText}>VIEW STOCK COLLECTIONS</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.outlineBtn}
+                  onPress={() => navigation.navigate('Bonds')}>
+                  <Text style={styles.outlineBtnText}>INVEST IN CORPORATE BONDS</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          <View style={{ height: 24 }} />
+        </ScrollView>
       )}
 
       {/* MUTUAL FUNDS */}
@@ -440,15 +584,26 @@ const PortfolioScreen =  ({ navigation }: any) => {
 
           <View style={styles.mfListCard}>
             <View style={styles.mfListHeader}>
-              <Text style={styles.mfListCount}>1,650 Funds</Text>
-              <Text style={styles.mfSortText}>3Y Return ↔</Text>
+              <Text style={styles.mfListCount}>
+                {mfLoading ? 'Loading…' : mfError ? 'Unavailable' : `${funds.length} Funds`}
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={styles.mfSortText}>3Y Return</Text>
+                <AppIcon name="swap" size={12} color={colors.secondaryText} style={{ marginLeft: 4 }} />
+              </View>
             </View>
-            {MUTUAL_FUNDS.map((fund, idx) => (
+            {mfError && !mfLoading && (
+              <Text style={[styles.mfMeta, { paddingHorizontal: 16, paddingVertical: 12 }]}>
+                Live mutual fund data unavailable from AMFI right now
+              </Text>
+            )}
+            {funds.map((fund, idx) => (
               <TouchableOpacity
-                key={idx}
-                style={[styles.mfRow, idx === MUTUAL_FUNDS.length - 1 && { borderBottomWidth: 0 }]}
+                key={fund.code}
+                style={[styles.mfRow, idx === funds.length - 1 && { borderBottomWidth: 0 }]}
                 onPress={() =>
                   navigation.navigate('MutualFundDetail', {
+                    code: fund.code,
                     name: fund.name,
                     category: fund.category,
                     minSip: fund.minSip,
@@ -463,12 +618,12 @@ const PortfolioScreen =  ({ navigation }: any) => {
                   <Text style={styles.mfCategory}>{fund.category}</Text>
                   <Text style={styles.mfName}>{fund.name}</Text>
                   <Text style={styles.mfMeta}>
-                    Min. SIP {fund.minSip} • {fund.investors}
+                    NAV {fund.navText} • {fund.navDate}
                   </Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.mfReturn}>{fund.returns}</Text>
-                  <Text style={styles.mfReturnSub}>per year</Text>
+                  <Text style={styles.mfReturn}>{fund.returnsText?.y3 ?? '—'}</Text>
+                  <Text style={styles.mfReturnSub}>3Y return</Text>
                 </View>
               </TouchableOpacity>
             ))}
@@ -480,7 +635,7 @@ const PortfolioScreen =  ({ navigation }: any) => {
       {/* INVESTMENT PICKS */}
       {tab === 'Investment Picks' && (
         <View style={styles.emptyBox}>
-          <Text style={styles.emptyIcon}>🎁</Text>
+          <AppIcon name="🎁" style={styles.emptyIcon} />
           <Text style={styles.emptyTitle}>You have not invested in{'\n'}any advisory calls yet</Text>
           <Text style={styles.emptySubtitle}>
             Invest in Angel One's curated advisory calls to{'\n'}increase your chances of gains
@@ -512,8 +667,27 @@ const OverviewRow =  ({ title, subtitle, cta, onPress }: any) => (
 /* -------------------------------------------------------------------------- */
 /*                                  ORDERS                                    */
 /* -------------------------------------------------------------------------- */
+const orderStatusColor = (status: string) => {
+  const s = String(status || '').toUpperCase();
+  if (s === 'EXECUTED' || s === 'COMPLETE' || s === 'FILLED') return colors.success;
+  if (s === 'REJECTED' || s === 'CANCELLED') return colors.error;
+  return '#f5c542';
+};
+
 const OrdersScreen =  ({ navigation }: any) => {
   const [tab, setTab] = useState('Orders');
+  const { data: ordersData, loading: ordersLoading, error: ordersError } = useAccountData(
+    fetchOrders,
+    [],
+  );
+  const { data: posData, loading: posLoading, error: posError } = useAccountData(
+    fetchPositions,
+    [],
+  );
+  const orders = ordersData || [];
+  const positions = (posData?.positions || []).filter(p => p.status !== 'CLOSED');
+  const positionsPnl =
+    posData?.totals?.positionsPnl ?? positions.reduce((sum, p) => sum + (Number(p.pnl) || 0), 0);
 
   return (
     <SafeAreaView style={globalStyles.container}>
@@ -534,10 +708,10 @@ const OrdersScreen =  ({ navigation }: any) => {
         </View>
         <View style={{ flexDirection: 'row' }}>
           <TouchableOpacity style={styles.headerIconBtn} onPress={() => navigation.navigate('Search')}>
-            <Text style={styles.headerIcon}>🔍</Text>
+            <AppIcon name="🔍" style={styles.headerIcon} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.headerIconBtn} onPress={() => navigation.navigate('OrderHistory')}>
-            <Text style={styles.headerIcon}>🕘</Text>
+            <AppIcon name="🕘" style={styles.headerIcon} />
           </TouchableOpacity>
         </View>
       </View>
@@ -545,42 +719,132 @@ const OrdersScreen =  ({ navigation }: any) => {
       <IndexStrip />
 
       {tab === 'Orders' ? (
-        <View style={styles.emptyBox}>
-          <Text style={styles.emptyIcon}>📦</Text>
-          <Text style={styles.emptyTitle}>No Pending Orders</Text>
-          <Text style={styles.emptySubtitle}>Please place a new order</Text>
-          <TouchableOpacity
-            style={styles.outlineBtn}
-            onPress={() => navigation.navigate('OrderHistory')}>
-            <Text style={styles.outlineBtnText}>VIEW ORDER HISTORY</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={{ marginTop: 20 }}
-            onPress={() => navigation.navigate('Home')}>
-            <Text style={styles.textLink}>VIEW TRADING IDEAS</Text>
-          </TouchableOpacity>
-        </View>
+        <ScrollView showsVerticalScrollIndicator={false}>
+          {ordersLoading && (
+            <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginTop: 16 }]}>
+              Loading your orders from server…
+            </Text>
+          )}
+          {ordersError && !ordersLoading && (
+            <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginTop: 16 }]}>
+              Orders could not be loaded from the server right now.
+            </Text>
+          )}
+          {!ordersLoading && !ordersError && orders.length === 0 && (
+            <View style={styles.emptyBox}>
+              <AppIcon name="📦" style={styles.emptyIcon} />
+              <Text style={styles.emptyTitle}>No orders yet</Text>
+              <Text style={styles.emptySubtitle}>Please place a new order</Text>
+              <TouchableOpacity
+                style={styles.outlineBtn}
+                onPress={() => navigation.navigate('OrderHistory')}>
+                <Text style={styles.outlineBtnText}>VIEW ORDER HISTORY</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ marginTop: 20 }}
+                onPress={() => navigation.navigate('Home')}>
+                <Text style={styles.textLink}>VIEW TRADING IDEAS</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+          {!ordersLoading && !ordersError && orders.length > 0 && (
+            <View style={styles.mfListCard}>
+              {orders.map((o, idx) => (
+                <View
+                  key={o.id}
+                  style={[styles.mfRow, idx === orders.length - 1 && { borderBottomWidth: 0 }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.mfName}>
+                      {o.symbol || o.instrument_id} • {o.side} {o.qty}
+                    </Text>
+                    <Text style={styles.mfMeta}>
+                      {o.type} • {o.product} • ₹{formatNumber(Number(o.price) || 0)}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={[styles.mfReturn, { fontSize: 10, color: orderStatusColor(o.status) }]}>
+                      {o.status}
+                    </Text>
+                    <Text style={styles.mfReturnSub}>
+                      {String(o.created_at || '').slice(11, 16) || '—'}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+        </ScrollView>
       ) : (
-        <View style={{ flex: 1 }}>
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyIcon}>📈</Text>
-            <Text style={styles.emptyTitle}>No open positions right now</Text>
-            <Text style={styles.emptySubtitle}>Place an order to create a position.</Text>
-          </View>
+        <ScrollView showsVerticalScrollIndicator={false}>
+          {posLoading && (
+            <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginTop: 16 }]}>
+              Loading your positions from server…
+            </Text>
+          )}
+          {posError && !posLoading && (
+            <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginTop: 16 }]}>
+              Positions could not be loaded from the server right now.
+            </Text>
+          )}
+          {!posLoading && !posError && positions.length === 0 && (
+            <View style={styles.emptyBox}>
+              <AppIcon name="📈" style={styles.emptyIcon} />
+              <Text style={styles.emptyTitle}>No open positions right now</Text>
+              <Text style={styles.emptySubtitle}>Place an intraday order to create a position.</Text>
+            </View>
+          )}
+          {!posLoading && !posError && positions.length > 0 && (
+            <View style={styles.mfListCard}>
+              {positions.map((p, idx) => {
+                const pnl = Number(p.pnl) || 0;
+                return (
+                  <View
+                    key={p.id}
+                    style={[styles.mfRow, idx === positions.length - 1 && { borderBottomWidth: 0 }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.mfName}>
+                        {p.symbol || p.instrument_id} • {p.side || 'LONG'} {p.qty}
+                      </Text>
+                      <Text style={styles.mfMeta}>
+                        Avg ₹{formatNumber(Number(p.avg_price) || 0)} • LTP ₹
+                        {formatNumber(Number(p.ltp) || 0)} • {p.product || 'INTRADAY'}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={[styles.mfReturn, { fontSize: 11, color: pnl >= 0 ? colors.success : colors.error }]}>
+                        {formatRupees(pnl)}
+                      </Text>
+                      <Text style={styles.mfReturnSub}>P&L</Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
           <View style={styles.positionsPromo}>
             <Text style={styles.positionsPromoText}>
-              74% Accuracy. Honestly, Impressive. Explore our SEBI Registered Research Analyst
-              Manish's latest Options calls on ProInsight. 📈
+              Explore the live NIFTY and BANKNIFTY option chain with real open interest data.
             </Text>
-            <TouchableOpacity onPress={() => navigation.navigate('ProInsight')}>
-              <Text style={styles.promoNoteLink}>EXPLORE NOW</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('OptionChain')}>
+              <Text style={styles.promoNoteLink}>OPEN OPTION CHAIN</Text>
             </TouchableOpacity>
           </View>
           <View style={styles.positionsTotal}>
-            <Text style={styles.positionsTotalLabel}>🟡 Total</Text>
-            <Text style={styles.positionsTotalValue}>₹0.00 ⌃</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <AppIcon name="dot" size={12} color="#f5c542" style={{ marginRight: 6 }} />
+              <Text style={styles.positionsTotalLabel}>Total P&L</Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text
+                style={[
+                  styles.positionsTotalValue,
+                  { color: positionsPnl >= 0 ? colors.success : colors.error },
+                ]}>
+                {posLoading || posError ? '—' : formatRupees(positionsPnl)}
+              </Text>
+            </View>
           </View>
-        </View>
+        </ScrollView>
       )}
     </SafeAreaView>
   );
@@ -589,32 +853,75 @@ const OrdersScreen =  ({ navigation }: any) => {
 /* -------------------------------------------------------------------------- */
 /*                              ORDER HISTORY                                 */
 /* -------------------------------------------------------------------------- */
-const OrderHistoryScreen =  ({ navigation }: any) => (
-  <SafeAreaView style={globalStyles.container}>
-    <StatusBar barStyle="light-content" />
-    <View style={styles.subHeader}>
-      <TouchableOpacity onPress={() => navigation.goBack()}>
-        <Text style={styles.subBackArrow}>←</Text>
-      </TouchableOpacity>
-      <Text style={styles.subHeaderTitle}>Today's Order History</Text>
-      <TouchableOpacity onPress={() => navigation.navigate('DownloadReports')}>
-        <Text style={styles.subHeaderAction}>VIEW REPORT</Text>
-      </TouchableOpacity>
-    </View>
-    <View style={styles.emptyBox}>
-      <Text style={styles.emptyIcon}>📄</Text>
-      <Text style={styles.emptyTitle}>No Orders Today</Text>
-      <Text style={styles.emptySubtitle}>You've not placed any orders today</Text>
-    </View>
-  </SafeAreaView>
-);
+const OrderHistoryScreen =  ({ navigation }: any) => {
+  const { data, loading, error } = useAccountData(fetchOrders, []);
+  const orders = data || [];
+  return (
+    <SafeAreaView style={globalStyles.container}>
+      <StatusBar barStyle="light-content" />
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => navigation.goBack()}>
+          <AppIcon name="←" style={styles.subBackArrow} />
+        </TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>Order History</Text>
+        <TouchableOpacity onPress={() => navigation.navigate('DownloadReports')}>
+          <Text style={styles.subHeaderAction}>VIEW REPORT</Text>
+        </TouchableOpacity>
+      </View>
+      <ScrollView showsVerticalScrollIndicator={false}>
+        {loading && (
+          <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginTop: 16 }]}>
+            Loading your order history…
+          </Text>
+        )}
+        {error && !loading && (
+          <Text style={[styles.mfCardSubtitle, { paddingHorizontal: 16, marginTop: 16 }]}>
+            Order history unavailable from server right now.
+          </Text>
+        )}
+        {!loading && !error && orders.length === 0 && (
+          <View style={styles.emptyBox}>
+            <AppIcon name="📄" style={styles.emptyIcon} />
+            <Text style={styles.emptyTitle}>No Orders Yet</Text>
+            <Text style={styles.emptySubtitle}>You've not placed any orders</Text>
+          </View>
+        )}
+        {!loading && !error && orders.length > 0 && (
+          <View style={styles.mfListCard}>
+            {orders.map((o, idx) => (
+              <View
+                key={o.id}
+                style={[styles.mfRow, idx === orders.length - 1 && { borderBottomWidth: 0 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.mfName}>
+                    {o.symbol || o.instrument_id} • {o.side} {o.qty}
+                  </Text>
+                  <Text style={styles.mfMeta}>
+                    {o.type} • {o.product} • ₹{formatNumber(Number(o.price) || 0)} •{' '}
+                    {String(o.created_at || '').slice(0, 10)}
+                  </Text>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={[styles.mfReturn, { fontSize: 10, color: orderStatusColor(o.status) }]}>
+                    {o.status}
+                  </Text>
+                  <Text style={styles.mfReturnSub}>{String(o.created_at || '').slice(11, 16)}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
 
 /* -------------------------------------------------------------------------- */
 /*                                 STYLES                                     */
 /* -------------------------------------------------------------------------- */
 const styles = StyleSheet.create({
   section: { marginVertical: 15 },
-  sectionTitle: { color: colors.text, fontSize: 16, fontWeight: 'bold', marginBottom: 10 },
+  sectionTitle: { color: colors.text, fontSize: 14, fontWeight: 'bold', marginBottom: 10 },
 
   /* Index strip */
   indexStrip: {
@@ -626,12 +933,12 @@ const styles = StyleSheet.create({
   indexItem: { flex: 1 },
   indexBorder: { borderLeftWidth: 1, borderLeftColor: '#2c3342', paddingLeft: 12, marginLeft: 12 },
   indexTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  indexName: { color: colors.secondaryText, fontSize: 12, fontWeight: '600' },
+  indexName: { color: colors.secondaryText, fontSize: 10, fontWeight: '600' },
   expiryPill: { backgroundColor: '#1a2a2a', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
-  expiryText: { color: colors.success, fontSize: 9 },
+  expiryText: { color: colors.success, fontSize: 10 },
   indexValueRow: { marginTop: 4 },
-  indexValue: { color: colors.text, fontSize: 13, fontWeight: '600' },
-  indexChange: { fontSize: 11 },
+  indexValue: { color: colors.text, fontSize: 11, fontWeight: '600' },
+  indexChange: { fontSize: 10 },
 
   /* Watchlist */
   searchWrap: {
@@ -642,8 +949,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
   },
-  searchIcon: { fontSize: 14, marginRight: 8 },
-  searchInput: { flex: 1, color: colors.text, paddingVertical: 12, fontSize: 14 },
+  searchIcon: { fontSize: 12, marginRight: 8 },
+  searchInput: { flex: 1, color: colors.text, paddingVertical: 12, fontSize: 12 },
   watchTabsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -652,7 +959,7 @@ const styles = StyleSheet.create({
     borderBottomColor: '#1d212b',
   },
   watchTabItem: { marginRight: 22, paddingVertical: 12, alignItems: 'center' },
-  watchTabText: { color: colors.secondaryText, fontSize: 15 },
+  watchTabText: { color: colors.secondaryText, fontSize: 13 },
   watchTabActive: { color: colors.accent, fontWeight: 'bold' },
   watchTabIndicator: { height: 2, backgroundColor: colors.accent, width: '100%', marginTop: 12, position: 'absolute', bottom: 0 },
   addWatchBtn: {
@@ -664,7 +971,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addWatchBtnText: { color: colors.text, fontSize: 16, lineHeight: 18 },
+  addWatchBtnText: { color: colors.text, fontSize: 14, lineHeight: 16 },
   sortRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -673,8 +980,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#1d212b',
   },
-  sortText: { color: colors.secondaryText, fontSize: 13 },
-  sortIcon: { color: colors.secondaryText, fontSize: 14, marginLeft: 6 },
+  sortText: { color: colors.secondaryText, fontSize: 11 },
+  sortIcon: { color: colors.secondaryText, fontSize: 12, marginLeft: 6 },
   stockRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -683,10 +990,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#1d212b',
   },
-  stockSymbol: { color: colors.text, fontSize: 16, fontWeight: '500' },
-  stockExchange: { color: colors.secondaryText, fontSize: 11, marginTop: 4 },
-  stockPrice: { fontSize: 16, fontWeight: '600' },
-  stockChange: { color: colors.secondaryText, fontSize: 11, marginTop: 4 },
+  stockSymbol: { color: colors.text, fontSize: 14, fontWeight: '500' },
+  stockExchange: { color: colors.secondaryText, fontSize: 10, marginTop: 4 },
+  stockPrice: { fontSize: 14, fontWeight: '600' },
+  stockChange: { color: colors.secondaryText, fontSize: 10, marginTop: 4 },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -703,7 +1010,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   optionTypeTagText: { color: '#5fa8ff', fontSize: 10, fontWeight: 'bold' },
-  linkArrow: { color: colors.accent, fontSize: 13 },
+  linkArrow: { color: colors.accent, fontSize: 11 },
   watchCta: {
     margin: 20,
     padding: 14,
@@ -730,7 +1037,7 @@ const styles = StyleSheet.create({
   },
   callPutBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16 },
   callPutActive: { backgroundColor: colors.accent },
-  callPutText: { color: colors.secondaryText, fontSize: 12, fontWeight: '600' },
+  callPutText: { color: colors.secondaryText, fontSize: 10, fontWeight: '600' },
   callPutTextActive: { color: colors.text, fontWeight: 'bold' },
   indexPillActive: {
     borderWidth: 1.5,
@@ -741,7 +1048,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     marginRight: 8,
   },
-  indexPillActiveText: { color: colors.accent, fontSize: 13, fontWeight: '700' },
+  indexPillActiveText: { color: colors.accent, fontSize: 11, fontWeight: '700' },
   expirySelect: {
     backgroundColor: '#1d212b',
     borderRadius: 18,
@@ -749,7 +1056,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     marginRight: 8,
   },
-  expirySelectText: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  expirySelectText: { color: colors.text, fontSize: 11, fontWeight: '600' },
   indexPillInactive: {
     borderWidth: 1,
     borderColor: '#2c3342',
@@ -757,7 +1064,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
-  indexPillInactiveText: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  indexPillInactiveText: { color: colors.text, fontSize: 11, fontWeight: '600' },
   optionTag: { borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, marginLeft: 8 },
   optionTagText: { fontSize: 10, fontWeight: 'bold' },
   optionBottomBar: {
@@ -777,7 +1084,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginHorizontal: 6,
   },
-  optionBottomText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  optionBottomText: { color: colors.accent, fontSize: 11, fontWeight: '600' },
 
   /* ELSS / SIP promo banner (mywatchlist) */
   elssBanner: {
@@ -788,11 +1095,11 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   elssClose: { position: 'absolute', top: 10, right: 12, zIndex: 1 },
-  elssCloseText: { color: colors.secondaryText, fontSize: 14 },
-  elssTitle: { color: colors.text, fontSize: 15, fontWeight: '600', marginBottom: 6 },
-  elssLine: { color: colors.text, fontSize: 14, lineHeight: 22 },
+  elssCloseText: { color: colors.secondaryText, fontSize: 12 },
+  elssTitle: { color: colors.text, fontSize: 13, fontWeight: '600', marginBottom: 6 },
+  elssLine: { color: colors.text, fontSize: 12, lineHeight: 19 },
   elssLinkWrap: { alignSelf: 'flex-end', marginTop: 6 },
-  elssLink: { color: colors.accent, fontSize: 13, fontWeight: 'bold' },
+  elssLink: { color: colors.accent, fontSize: 11, fontWeight: 'bold' },
 
   /* Portfolio / Orders headers */
   screenHeader: {
@@ -802,7 +1109,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
-  screenTitle: { color: colors.text, fontSize: 20, fontWeight: 'bold' },
+  screenTitle: { color: colors.text, fontSize: 17, fontWeight: 'bold' },
   screenTitleInactive: { color: colors.secondaryText, fontWeight: '400' },
   headerIconBtn: {
     width: 36,
@@ -813,12 +1120,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginLeft: 8,
   },
-  headerIcon: { color: colors.text, fontSize: 16 },
+  headerIcon: { color: colors.text, fontSize: 14 },
 
   /* Holdings tabs */
   holdingTabsScroll: { borderBottomWidth: 1, borderBottomColor: '#1d212b', flexGrow: 0 },
   holdingTabItem: { paddingHorizontal: 16, paddingVertical: 12, alignItems: 'center' },
-  holdingTabText: { color: colors.secondaryText, fontSize: 14 },
+  holdingTabText: { color: colors.secondaryText, fontSize: 12 },
   holdingTabActive: { color: colors.accent, fontWeight: 'bold' },
   holdingTabIndicator: { height: 2, backgroundColor: colors.accent, width: '100%', position: 'absolute', bottom: 0 },
 
@@ -831,8 +1138,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#1d212b',
   },
-  overviewTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
-  overviewSubtitle: { color: colors.secondaryText, fontSize: 12, marginTop: 4 },
+  overviewTitle: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  overviewSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 4 },
   overviewBtn: {
     borderWidth: 1,
     borderColor: colors.accent,
@@ -840,10 +1147,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  overviewBtnText: { color: colors.accent, fontSize: 11, fontWeight: 'bold' },
+  overviewBtnText: { color: colors.accent, fontSize: 10, fontWeight: 'bold' },
   toolsTitle: {
     color: colors.text,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: 'bold',
     paddingHorizontal: 16,
     marginTop: 20,
@@ -863,8 +1170,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     alignItems: 'center',
   },
-  toolIcon: { fontSize: 20, marginBottom: 10 },
-  toolLabel: { color: colors.text, fontSize: 12, textAlign: 'center' },
+  toolIcon: { fontSize: 17, marginBottom: 10 },
+  toolLabel: { color: colors.text, fontSize: 10, textAlign: 'center' },
 
   /* Promo note */
   promoNote: {
@@ -873,8 +1180,8 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 10,
   },
-  promoNoteText: { color: colors.text, fontSize: 12, lineHeight: 17 },
-  promoNoteLink: { color: colors.accent, fontSize: 12, fontWeight: 'bold', marginTop: 8 },
+  promoNoteText: { color: colors.text, fontSize: 10, lineHeight: 15 },
+  promoNoteLink: { color: colors.accent, fontSize: 10, fontWeight: 'bold', marginTop: 8 },
 
   /* Empty states */
   emptyWrap: { flex: 1 },
@@ -885,19 +1192,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     paddingVertical: 60,
   },
-  emptyIcon: { fontSize: 48, marginBottom: 20 },
+  emptyIcon: { fontSize: 41, marginBottom: 20 },
   emptyTitle: {
     color: colors.text,
-    fontSize: 18,
+    fontSize: 15,
     fontWeight: 'bold',
     textAlign: 'center',
     marginBottom: 10,
   },
   emptySubtitle: {
     color: colors.secondaryText,
-    fontSize: 13,
+    fontSize: 11,
     textAlign: 'center',
-    lineHeight: 19,
+    lineHeight: 17,
   },
   outlineBtn: {
     borderWidth: 1,
@@ -907,8 +1214,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     marginTop: 24,
   },
-  outlineBtnText: { color: colors.accent, fontSize: 13, fontWeight: 'bold' },
-  textLink: { color: colors.accent, fontSize: 13, fontWeight: 'bold' },
+  outlineBtnText: { color: colors.accent, fontSize: 11, fontWeight: 'bold' },
+  textLink: { color: colors.accent, fontSize: 11, fontWeight: 'bold' },
 
   /* Mutual funds */
   mfCard: {
@@ -917,12 +1224,12 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 12,
   },
-  mfValue: { color: colors.text, fontSize: 20, fontWeight: 'bold' },
+  mfValue: { color: colors.text, fontSize: 17, fontWeight: 'bold' },
   mfDivider: { height: 1, backgroundColor: '#4a5776', marginVertical: 12 },
-  mfCardSubtitle: { color: colors.text, fontSize: 12 },
+  mfCardSubtitle: { color: colors.text, fontSize: 10 },
   mfTitle: {
     color: colors.text,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: 'bold',
     paddingHorizontal: 16,
     marginBottom: 12,
@@ -937,7 +1244,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   mfFilterChipActive: { borderColor: colors.accent, backgroundColor: '#1d2438' },
-  mfFilterText: { color: colors.secondaryText, fontSize: 13 },
+  mfFilterText: { color: colors.secondaryText, fontSize: 11 },
   mfFilterTextActive: { color: colors.accent, fontWeight: 'bold' },
   mfListCard: {
     backgroundColor: '#1d212b',
@@ -950,8 +1257,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
-  mfListCount: { color: colors.secondaryText, fontSize: 13 },
-  mfSortText: { color: colors.accent, fontSize: 13 },
+  mfListCount: { color: colors.secondaryText, fontSize: 11 },
+  mfSortText: { color: colors.accent, fontSize: 11 },
   mfRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -968,11 +1275,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
-  mfLogoText: { color: '#fff', fontWeight: 'bold', fontSize: 15 },
-  mfCategory: { color: colors.secondaryText, fontSize: 11, marginBottom: 3 },
-  mfName: { color: colors.text, fontSize: 14, fontWeight: '600', marginBottom: 4 },
-  mfMeta: { color: colors.secondaryText, fontSize: 11 },
-  mfReturn: { color: colors.text, fontSize: 15, fontWeight: 'bold' },
+  mfLogoText: { color: '#fff', fontWeight: 'bold', fontSize: 13 },
+  mfCategory: { color: colors.secondaryText, fontSize: 10, marginBottom: 3 },
+  mfName: { color: colors.text, fontSize: 12, fontWeight: '600', marginBottom: 4 },
+  mfMeta: { color: colors.secondaryText, fontSize: 10 },
+  mfReturn: { color: colors.text, fontSize: 13, fontWeight: 'bold' },
   mfReturnSub: { color: colors.secondaryText, fontSize: 10 },
 
   /* Positions promo */
@@ -983,7 +1290,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 14,
   },
-  positionsPromoText: { color: colors.text, fontSize: 12, lineHeight: 17 },
+  positionsPromoText: { color: colors.text, fontSize: 10, lineHeight: 15 },
   positionsTotal: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -992,8 +1299,8 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     backgroundColor: '#3a3320',
   },
-  positionsTotalLabel: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
-  positionsTotalValue: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  positionsTotalLabel: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
+  positionsTotalValue: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
 
   /* Order history */
   subHeader: {
@@ -1002,9 +1309,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 16,
   },
-  subBackArrow: { color: colors.text, fontSize: 24, marginRight: 16 },
-  subHeaderTitle: { color: colors.text, fontSize: 18, fontWeight: 'bold', flex: 1 },
-  subHeaderAction: { color: colors.accent, fontSize: 12, fontWeight: 'bold' },
+  subBackArrow: { color: colors.text, fontSize: 20, marginRight: 16 },
+  subHeaderTitle: { color: colors.text, fontSize: 15, fontWeight: 'bold', flex: 1 },
+  subHeaderAction: { color: colors.accent, fontSize: 10, fontWeight: 'bold' },
 });
 
 export { PortfolioScreen, OrdersScreen, WatchlistScreen, OrderHistoryScreen, Section };

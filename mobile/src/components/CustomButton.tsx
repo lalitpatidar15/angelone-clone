@@ -1,6 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+} from 'react-native';
 import { colors } from '../theme/colors';
+import Text from './AppText';
 
 export const CustomButton = ({ title, onPress, style }: any) => (
   <TouchableOpacity style={[styles.button, style]} onPress={onPress}>

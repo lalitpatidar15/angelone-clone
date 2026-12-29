@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   ScrollView,
   TextInput,
@@ -19,6 +17,9 @@ import {
   Chip,
   detailStyles as ds,
 } from '../components/DetailUI';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
 
 /* -------------------------------------------------------------------------- */
 /*                                  HELPERS                                   */
@@ -659,7 +660,7 @@ const CalculatorsScreen = ({ navigation }: any) => (
                 activeOpacity={0.85}
                 onPress={() => navigation.navigate('Calculator', { type: c.key })}>
                 <View style={cStyles.gridIconWrap}>
-                  <Text style={{ fontSize: 20 }}>{c.icon}</Text>
+                  <AppIcon name={c.icon} style={{ fontSize: 17 }} />
                 </View>
                 <Text style={cStyles.gridName}>{c.name}</Text>
                 <Text style={cStyles.gridDesc} numberOfLines={3}>
@@ -709,7 +710,7 @@ const CalculatorScreen = ({ navigation, route }: any) => {
       <ScrollView contentContainerStyle={ds.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={cStyles.calcHead}>
           <View style={cStyles.calcHeadIcon}>
-            <Text style={{ fontSize: 24 }}>{def.icon}</Text>
+            <AppIcon name={def.icon} style={{ fontSize: 20 }} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={cStyles.calcHeadTitle}>{def.name}</Text>
@@ -815,8 +816,8 @@ const cStyles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 10,
   },
-  gridName: { color: colors.text, fontSize: 13, fontWeight: '700', marginBottom: 4 },
-  gridDesc: { color: colors.secondaryText, fontSize: 11, lineHeight: 16 },
+  gridName: { color: colors.text, fontSize: 11, fontWeight: '700', marginBottom: 4 },
+  gridDesc: { color: colors.secondaryText, fontSize: 10, lineHeight: 14 },
 
   calcHead: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
   calcHeadIcon: {
@@ -830,10 +831,10 @@ const cStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#252b37',
   },
-  calcHeadTitle: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
-  calcHeadSub: { color: colors.secondaryText, fontSize: 12, lineHeight: 17, marginTop: 3 },
+  calcHeadTitle: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  calcHeadSub: { color: colors.secondaryText, fontSize: 10, lineHeight: 15, marginTop: 3 },
 
-  fieldLabel: { color: colors.text, fontSize: 13, fontWeight: '600', marginBottom: 8, marginTop: 6 },
+  fieldLabel: { color: colors.text, fontSize: 11, fontWeight: '600', marginBottom: 8, marginTop: 6 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 4 },
   inputBox: {
     flexDirection: 'row',
@@ -845,11 +846,11 @@ const cStyles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 6,
   },
-  inputAffix: { color: colors.secondaryText, fontSize: 16, fontWeight: '600' },
+  inputAffix: { color: colors.secondaryText, fontSize: 14, fontWeight: '600' },
   input: {
     flex: 1,
     color: colors.text,
-    fontSize: 17,
+    fontSize: 14,
     fontWeight: '600',
     paddingVertical: 13,
     paddingHorizontal: 8,
@@ -866,8 +867,8 @@ const cStyles = StyleSheet.create({
     marginTop: 10,
     marginBottom: 12,
   },
-  highlightLabel: { color: colors.secondaryText, fontSize: 12, marginBottom: 6 },
-  highlightValue: { color: colors.accent, fontSize: 24, fontWeight: 'bold', textAlign: 'center' },
+  highlightLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 6 },
+  highlightValue: { color: colors.accent, fontSize: 20, fontWeight: 'bold', textAlign: 'center' },
 });
 
 export { CalculatorsScreen, CalculatorScreen, CALCULATORS };

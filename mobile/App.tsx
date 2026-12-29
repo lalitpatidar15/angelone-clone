@@ -2,10 +2,14 @@ import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Text } from 'react-native';
+
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'react-native';
+import AppIcon from './src/components/Icon';
 
 // Onboarding / Auth
+import SplashScreen from './src/screens/SplashScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import ClientIdScreen from './src/screens/ClientIdScreen';
 import OtpScreen from './src/screens/OtpScreen';
@@ -130,19 +134,21 @@ import {
 
 import { colors } from './src/theme/colors';
 import { MarketDataProvider } from './src/store/MarketDataContext';
+import { SessionProvider } from './src/store/SessionContext';
 
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
 
 const TAB_ICONS: Record<string, string> = {
-  Home: '🏠',
-  Watchlist: '★',
-  Portfolio: '💼',
-  Orders: '📋',
-  Account: '₹',
+  Home: 'home',
+  Watchlist: 'star',
+  Portfolio: 'briefcase',
+  Orders: 'clipboard',
+  Account: 'rupee',
 };
 
 function MainTabs() {
+  const insets = useSafeAreaInsets();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -152,13 +158,18 @@ function MainTabs() {
         tabBarStyle: {
           backgroundColor: '#181b24',
           borderTopColor: '#2c3342',
-          height: 62,
-          paddingBottom: 8,
+          height: 56 + insets.bottom,
+          paddingBottom: Math.max(insets.bottom, 6),
           paddingTop: 6,
         },
-        tabBarLabelStyle: { fontSize: 11 },
-        tabBarIcon: ({ color }) => (
-          <Text style={{ color, fontSize: 18 }}>{TAB_ICONS[route.name]}</Text>
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+        tabBarIcon: ({ color, focused }) => (
+          <AppIcon
+            name={TAB_ICONS[route.name]}
+            color={color}
+            size={20}
+            strokeWidth={focused ? 2.4 : 1.9}
+          />
         ),
       })}>
       <Tab.Screen name="Home" component={HomeScreen} />
@@ -172,11 +183,15 @@ function MainTabs() {
 
 export default function App() {
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <MarketDataProvider>
-        <NavigationContainer>
-        <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {/* Onboarding */}
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>
+      <SafeAreaProvider>
+        <SessionProvider>
+        <MarketDataProvider>
+          <StatusBar barStyle="light-content" />
+          <NavigationContainer>
+          <Stack.Navigator initialRouteName="Splash" screenOptions={{ headerShown: false }}>
+        {/* Splash + Onboarding */}
+        <Stack.Screen name="Splash" component={SplashScreen} />
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="ClientId" component={ClientIdScreen} />
         <Stack.Screen name="Otp" component={OtpScreen} />
@@ -292,8 +307,10 @@ export default function App() {
         <Stack.Screen name="GoalPlanner" component={GoalPlannerScreen} />
         <Stack.Screen name="ScalperMode" component={ScalperModeScreen} />
         </Stack.Navigator>
-        </NavigationContainer>
-      </MarketDataProvider>
+          </NavigationContainer>
+        </MarketDataProvider>
+        </SessionProvider>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }

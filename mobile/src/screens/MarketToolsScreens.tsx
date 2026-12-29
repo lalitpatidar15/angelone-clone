@@ -1,14 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   ScrollView,
   TextInput,
   Alert,
+  Linking,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import {
@@ -23,6 +22,17 @@ import {
   detailStyles as ds,
 } from '../components/DetailUI';
 import { useStockLists, useIndexList } from '../store/useStockLists';
+import {
+  fetchFiiDii,
+  fetchGlobalMarkets,
+  fetchMarketSummary,
+  fetchNews,
+  fetchSectors,
+} from '../api/content';
+import { useContent } from '../store/useContent';
+import AppIcon from '../components/Icon';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Text from '../components/AppText';
 
 const SAFE = ({ navigation, title, right, children }: any) => (
   <SafeAreaView style={ds.page}>
@@ -37,11 +47,6 @@ const SAFE = ({ navigation, title, right, children }: any) => (
 /* -------------------------------------------------------------------------- */
 /*                                    GTT                                     */
 /* -------------------------------------------------------------------------- */
-
-const GTT_ITEMS = [
-  { symbol: 'POLYCAB', side: 'BUY', condition: 'Trigger price ≥ ₹7,400.00', target: '₹7,900.00', qty: '1', status: 'Active' },
-  { symbol: 'TITAN', side: 'SELL', condition: 'Trigger price ≤ ₹4,600.00', target: 'Stop loss', qty: '2', status: 'Active' },
-];
 
 const GttScreen = ({ navigation }: any) => {
   const [tab, setTab] = useState('Active');
@@ -120,8 +125,8 @@ const GttScreen = ({ navigation }: any) => {
               return;
             }
             Alert.alert(
-              'GTT created',
-              `${side} ${symbol.toUpperCase()} · ${qty || '1'} share(s)\nTriggers when price reaches ₹${trigger}. Valid for 1 year.`,
+              'GTT not submitted',
+              'This build only reads live market data and does not place GTT orders. No order was created.',
             );
             setCreating(false);
             setSymbol('');
@@ -140,7 +145,7 @@ const GttScreen = ({ navigation }: any) => {
       title="GTT"
       right={
         <TouchableOpacity onPress={() => setCreating(true)}>
-          <Text style={{ color: colors.accent, fontWeight: 'bold', fontSize: 13 }}>+ New</Text>
+          <Text style={{ color: colors.accent, fontWeight: 'bold', fontSize: 11 }}>+ New</Text>
         </TouchableOpacity>
       }>
       <Text style={ds.intro}>
@@ -153,44 +158,13 @@ const GttScreen = ({ navigation }: any) => {
         ))}
       </View>
 
-      {tab === 'Active' &&
-        GTT_ITEMS.map(g => (
-          <DetailCard key={g.symbol} style={{ paddingVertical: 14 }}>
-            <View style={pStyles.rowBetween}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={pStyles.itemSymbol}>{g.symbol}</Text>
-                <View style={{ marginLeft: 8 }}>
-                  <Pill label={g.side} tone={g.side === 'BUY' ? 'green' : 'red'} />
-                </View>
-              </View>
-              <Pill label="Active" tone="blue" />
-            </View>
-            <Text style={pStyles.itemSub}>{g.condition}</Text>
-            <View style={pStyles.gttGrid}>
-              <View style={pStyles.gttCell}>
-                <Text style={pStyles.gttLabel}>Trigger</Text>
-                <Text style={pStyles.gttValue}>{g.condition.replace('Trigger price ', '').replace('≥ ', '').replace('≤ ', '')}</Text>
-              </View>
-              <View style={pStyles.gttCell}>
-                <Text style={pStyles.gttLabel}>Limit price</Text>
-                <Text style={pStyles.gttValue}>{g.target}</Text>
-              </View>
-              <View style={pStyles.gttCell}>
-                <Text style={pStyles.gttLabel}>Quantity</Text>
-                <Text style={pStyles.gttValue}>{g.qty}</Text>
-              </View>
-            </View>
-            <OutlineButton
-              title="CANCEL GTT"
-              onPress={() =>
-                Alert.alert('Cancel GTT', `Cancel ${g.side} GTT for ${g.symbol}?`, [
-                  { text: 'Keep', style: 'cancel' },
-                  { text: 'CANCEL GTT', style: 'destructive', onPress: () => Alert.alert('Cancelled', 'GTT order cancelled.') },
-                ])
-              }
-            />
-          </DetailCard>
-        ))}
+      {tab === 'Active' && (
+        <EmptyState
+          icon="📅"
+          title="No active GTT orders"
+          subtitle="GTT orders are account orders; none are loaded from the live market data feed."
+        />
+      )}
 
       {tab === 'Executed' && (
         <EmptyState
@@ -209,97 +183,87 @@ const GttScreen = ({ navigation }: any) => {
 /*                                  FII / DII                                 */
 /* -------------------------------------------------------------------------- */
 
-const FII_DII = [
-  { date: '08 Dec 2026', fiiBuy: '₹12,420.5 Cr', fiiSell: '₹11,210.3 Cr', fiiNet: '+₹1,210.2 Cr', diiBuy: '₹9,840.1 Cr', diiSell: '₹9,120.4 Cr', diiNet: '+₹719.7 Cr' },
-  { date: '05 Dec 2026', fiiBuy: '₹10,150.8 Cr', fiiSell: '₹11,020.6 Cr', fiiNet: '-₹869.8 Cr', diiBuy: '₹8,930.2 Cr', diiSell: '₹8,410.7 Cr', diiNet: '+₹519.5 Cr' },
-  { date: '04 Dec 2026', fiiBuy: '₹11,380.4 Cr', fiiSell: '₹10,490.9 Cr', fiiNet: '+₹889.5 Cr', diiBuy: '₹9,210.6 Cr', diiSell: '₹9,540.3 Cr', diiNet: '-₹329.7 Cr' },
-  { date: '03 Dec 2026', fiiBuy: '₹9,860.2 Cr', fiiSell: '₹10,240.8 Cr', fiiNet: '-₹380.6 Cr', diiBuy: '₹8,120.4 Cr', diiSell: '₹7,890.1 Cr', diiNet: '+₹230.3 Cr' },
-  { date: '02 Dec 2026', fiiBuy: '₹12,040.7 Cr', fiiSell: '₹11,610.2 Cr', fiiNet: '+₹430.5 Cr', diiBuy: '₹9,540.9 Cr', diiSell: '₹9,010.3 Cr', diiNet: '+₹530.6 Cr' },
-];
-
 const FiiDiiScreen = ({ navigation }: any) => {
   const [tab, setTab] = useState('Cash');
-  const [period, setPeriod] = useState('1 Dec - 8 Dec');
+  const { data, loading, error } = useContent(fetchFiiDii, []);
+  const rows = data || [];
 
   return (
     <SAFE navigation={navigation} title="FII / DII Activity">
       <View style={pStyles.chipRow}>
-        {['Cash', 'F&O', 'Index Futures'].map(t => (
+        {['Cash', 'F&O'].map(t => (
           <Chip key={t} label={t} active={tab === t} onPress={() => setTab(t)} />
-        ))}
-      </View>
-
-      <View style={pStyles.chipRow}>
-        {['1 Dec - 8 Dec', 'Last 15 days', 'Last 30 days'].map(p => (
-          <Chip key={p} label={p} active={period === p} onPress={() => setPeriod(p)} />
         ))}
       </View>
 
       {tab === 'Cash' ? (
         <>
-          {FII_DII.map(row => (
+          {loading && <Text style={pStyles.itemSub}>Loading NSE FII/DII provisional data…</Text>}
+          {error && !loading && (
+            <EmptyState
+              icon="🏦"
+              title="FII / DII data unavailable"
+              subtitle="NSE's public FII/DII cash feed could not be reached from the server right now."
+            />
+          )}
+          {rows.map(row => (
             <DetailCard key={row.date} style={{ paddingVertical: 14 }}>
               <Text style={pStyles.fiiDate}>{row.date}</Text>
-              <View style={pStyles.fiiBlock}>
-                <View style={pStyles.rowBetween}>
-                  <Text style={pStyles.fiiName}>FII / FPI</Text>
-                  <Text style={[pStyles.fiiNet, { color: row.fiiNet.startsWith('+') ? colors.success : colors.error }]}>
-                    Net {row.fiiNet}
-                  </Text>
-                </View>
-                <View style={pStyles.fiiStatsRow}>
-                  <View style={pStyles.fiiStat}>
-                    <Text style={pStyles.fiiStatLabel}>Buy</Text>
-                    <Text style={pStyles.fiiStatValue}>{row.fiiBuy}</Text>
+              {!!row.fiiBuy && (
+                <View style={pStyles.fiiBlock}>
+                  <View style={pStyles.rowBetween}>
+                    <Text style={pStyles.fiiName}>FII / FPI</Text>
+                    <Text style={[pStyles.fiiNet, { color: String(row.fiiNet || '').startsWith('-') ? colors.error : colors.success }]}>
+                      Net {row.fiiNet || '—'}
+                    </Text>
                   </View>
-                  <View style={pStyles.fiiStat}>
-                    <Text style={pStyles.fiiStatLabel}>Sell</Text>
-                    <Text style={pStyles.fiiStatValue}>{row.fiiSell}</Text>
-                  </View>
-                </View>
-              </View>
-              <View style={pStyles.fiiDivider} />
-              <View style={pStyles.fiiBlock}>
-                <View style={pStyles.rowBetween}>
-                  <Text style={pStyles.fiiName}>DII</Text>
-                  <Text style={[pStyles.fiiNet, { color: row.diiNet.startsWith('+') ? colors.success : colors.error }]}>
-                    Net {row.diiNet}
-                  </Text>
-                </View>
-                <View style={pStyles.fiiStatsRow}>
-                  <View style={pStyles.fiiStat}>
-                    <Text style={pStyles.fiiStatLabel}>Buy</Text>
-                    <Text style={pStyles.fiiStatValue}>{row.diiBuy}</Text>
-                  </View>
-                  <View style={pStyles.fiiStat}>
-                    <Text style={pStyles.fiiStatLabel}>Sell</Text>
-                    <Text style={pStyles.fiiStatValue}>{row.diiSell}</Text>
+                  <View style={pStyles.fiiStatsRow}>
+                    <View style={pStyles.fiiStat}>
+                      <Text style={pStyles.fiiStatLabel}>Buy</Text>
+                      <Text style={pStyles.fiiStatValue}>{row.fiiBuy}</Text>
+                    </View>
+                    <View style={pStyles.fiiStat}>
+                      <Text style={pStyles.fiiStatLabel}>Sell</Text>
+                      <Text style={pStyles.fiiStatValue}>{row.fiiSell || '—'}</Text>
+                    </View>
                   </View>
                 </View>
-              </View>
+              )}
+              {!!row.diiBuy && (
+                <>
+                  <View style={pStyles.fiiDivider} />
+                  <View style={pStyles.fiiBlock}>
+                    <View style={pStyles.rowBetween}>
+                      <Text style={pStyles.fiiName}>DII</Text>
+                      <Text style={[pStyles.fiiNet, { color: String(row.diiNet || '').startsWith('-') ? colors.error : colors.success }]}>
+                        Net {row.diiNet || '—'}
+                      </Text>
+                    </View>
+                    <View style={pStyles.fiiStatsRow}>
+                      <View style={pStyles.fiiStat}>
+                        <Text style={pStyles.fiiStatLabel}>Buy</Text>
+                        <Text style={pStyles.fiiStatValue}>{row.diiBuy}</Text>
+                      </View>
+                      <View style={pStyles.fiiStat}>
+                        <Text style={pStyles.fiiStatLabel}>Sell</Text>
+                        <Text style={pStyles.fiiStatValue}>{row.diiSell || '—'}</Text>
+                      </View>
+                    </View>
+                  </View>
+                </>
+              )}
             </DetailCard>
           ))}
         </>
       ) : (
-        <>
-          <DetailCard>
-            <DetailRow label="FII Index Futures (Long)" value="₹18,420 Cr" valueColor={colors.success} />
-            <DetailRow label="FII Index Futures (Short)" value="₹14,260 Cr" valueColor={colors.error} />
-            <DetailRow label="FII Net Index Futures" value="+₹4,160 Cr" valueColor={colors.success} />
-            <DetailRow label="FII Index Options" value="-₹2,840 Cr" valueColor={colors.error} />
-            <DetailRow label="FII Stock Futures" value="+₹1,290 Cr" valueColor={colors.success} />
-            <DetailRow label="FII Stock Options" value="+₹96 Cr" valueColor={colors.success} last />
-          </DetailCard>
-          <DetailCard>
-            <DetailRow label="DII Index Futures (Long)" value="₹6,240 Cr" valueColor={colors.success} />
-            <DetailRow label="DII Index Futures (Short)" value="₹4,860 Cr" valueColor={colors.error} />
-            <DetailRow label="DII Net Index Futures" value="+₹1,380 Cr" valueColor={colors.success} />
-            <DetailRow label="DII Index Options" value="+₹640 Cr" valueColor={colors.success} last />
-          </DetailCard>
-        </>
+        <EmptyState
+          icon="📊"
+          title="F&O FII/DII data unavailable"
+          subtitle="The public NSE provisional feed publishes cash-market FII/DII figures only."
+        />
       )}
       <Text style={ds.disclaimer}>
-        Provisional data as published by exchanges. Figures are in crore and may be revised.
+        Provisional cash-market data as published by NSE. Figures are in crore and may be revised.
       </Text>
     </SAFE>
   );
@@ -309,20 +273,12 @@ const FiiDiiScreen = ({ navigation }: any) => {
 /*                              INDICES INSIGHT                               */
 /* -------------------------------------------------------------------------- */
 
-const SECTOR_PERF = [
-  { name: 'NIFTY IT', change: '+2.42%', up: true },
-  { name: 'NIFTY AUTO', change: '+1.86%', up: true },
-  { name: 'NIFTY METAL', change: '+1.24%', up: true },
-  { name: 'NIFTY PHARMA', change: '+0.62%', up: true },
-  { name: 'NIFTY BANK', change: '+0.48%', up: true },
-  { name: 'NIFTY FMCG', change: '+0.21%', up: true },
-  { name: 'NIFTY REALTY', change: '-0.34%', up: false },
-  { name: 'NIFTY ENERGY', change: '-0.58%', up: false },
-];
-
 const IndicesInsightScreen = ({ navigation }: any) => {
   const indexList = useIndexList();
   const { HOME_TOP_MOVERS } = useStockLists();
+  const { data: summary } = useContent(fetchMarketSummary, []);
+  const { data: sectors, loading: sectorsLoading, error: sectorsError } = useContent(fetchSectors, []);
+  const b = summary?.breadth;
   return (
   <SAFE navigation={navigation} title="Indices Insight">
     <Text style={ds.intro}>Live market breadth, sector performance and index movers.</Text>
@@ -339,27 +295,44 @@ const IndicesInsightScreen = ({ navigation }: any) => {
             <Text style={pStyles.indexChange}>{idx.change}</Text>
           </View>
         </View>
+      </DetailCard>
+    ))}
+
+    {b && b.total > 0 && (
+      <DetailCard style={{ paddingVertical: 14 }}>
+        <Text style={pStyles.indexName}>Market breadth • live NSE universe</Text>
+        <Text style={pStyles.indexExpiry}>{b.total} stocks scanned</Text>
         <View style={pStyles.breadthRow}>
           <View style={{ flex: 1 }}>
             <View style={pStyles.breadthBar}>
-              <View style={[pStyles.breadthAdvance, { flex: 32 }]} />
-              <View style={[pStyles.breadthUnchanged, { flex: 4 }]} />
-              <View style={[pStyles.breadthDecline, { flex: 14 }]} />
+              <View style={[pStyles.breadthAdvance, { flex: Math.max(1, b.advances) }]} />
+              <View style={[pStyles.breadthUnchanged, { flex: Math.max(1, b.unchanged) }]} />
+              <View style={[pStyles.breadthDecline, { flex: Math.max(1, b.declines) }]} />
             </View>
             <View style={pStyles.rowBetween}>
-              <Text style={[pStyles.breadthLabel, { color: colors.success }]}>Advances 32</Text>
-              <Text style={pStyles.breadthLabel}>Unch 4</Text>
-              <Text style={[pStyles.breadthLabel, { color: colors.error }]}>Declines 14</Text>
+              <Text style={[pStyles.breadthLabel, { color: colors.success }]}>Advances {b.advances}</Text>
+              <Text style={pStyles.breadthLabel}>Unch {b.unchanged}</Text>
+              <Text style={[pStyles.breadthLabel, { color: colors.error }]}>Declines {b.declines}</Text>
             </View>
           </View>
         </View>
       </DetailCard>
-    ))}
+    )}
+
+    {summary && (
+      <DetailCard>
+        <DetailRow label="NIFTY PCR (OI)" value={summary.pcrText} />
+        <DetailRow label={`Max Pain${summary.expiry ? ` (${summary.expiry})` : ''}`} value={summary.maxPainText} />
+        <DetailRow label="India VIX" value={`${summary.vixText || '—'}  ${summary.vixChange}`} last />
+      </DetailCard>
+    )}
 
     <Text style={ds.sectionTitle}>Sector performance</Text>
+    {sectorsLoading && <Text style={pStyles.itemSub}>Loading sector indices…</Text>}
+    {sectorsError && !sectorsLoading && <Text style={pStyles.itemSub}>Sector indices unavailable right now.</Text>}
     <View style={pStyles.sectorGrid}>
-      {SECTOR_PERF.map(s => (
-        <View key={s.name} style={[pStyles.sectorCard, { backgroundColor: s.up ? '#122a26' : '#2a1719' }]}>
+      {(sectors || []).map(s => (
+        <View key={s.key} style={[pStyles.sectorCard, { backgroundColor: s.up ? '#122a26' : '#2a1719' }]}>
           <Text style={pStyles.sectorName} numberOfLines={1}>{s.name}</Text>
           <Text style={[pStyles.sectorChange, { color: s.up ? colors.success : colors.error }]}>{s.change}</Text>
         </View>
@@ -375,7 +348,7 @@ const IndicesInsightScreen = ({ navigation }: any) => {
           onPress={() => navigation.navigate('StockDetail', { symbol: s.symbol, exchange: 'NSE', price: s.price, change: s.change, up: s.up })}>
           <Text style={pStyles.itemSymbol}>{s.symbol}</Text>
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={{ color: s.up ? colors.success : colors.error, fontWeight: '700', fontSize: 13 }}>{s.price}</Text>
+            <Text style={{ color: s.up ? colors.success : colors.error, fontWeight: '700', fontSize: 11 }}>{s.price}</Text>
             <Text style={pStyles.itemSub}>{s.change}</Text>
           </View>
         </TouchableOpacity>
@@ -391,22 +364,13 @@ const IndicesInsightScreen = ({ navigation }: any) => {
 
 const NEWS_CATEGORIES = ['All', 'Markets', 'Stocks', 'Economy', 'IPO'];
 
-const EXTRA_NEWS = [
-  { symbol: 'NIFTY', source: 'Markets Desk • 12m', headline: 'NIFTY scales fresh record high led by IT and auto stocks; breadth stays positive.', price: '26,041.10', change: '+119.90 (+0.46%)', up: true, category: 'Markets' },
-  { symbol: 'TATAMOTORS', source: 'Auto Weekly • 25m', headline: 'Tata Motors reports strong monthly EV sales; brokerage maintains Buy with higher target.', price: '₹742.30', change: '+₹18.40 (+2.54%)', up: true, category: 'Stocks' },
-  { symbol: 'RBI', source: 'Economy Watch • 45m', headline: 'RBI keeps repo rate unchanged; revises FY27 GDP growth forecast slightly higher.', price: '—', change: 'Policy Update', up: true, category: 'Economy' },
-  { symbol: 'IPO', source: 'Primary Market • 1h', headline: 'Three mainboard IPOs open this week with combined issue size of over ₹2,500 crore.', price: '—', change: 'IPO Calendar', up: true, category: 'IPO' },
-];
-
 const TrendingNewsScreen = ({ navigation }: any) => {
   const [cat, setCat] = useState('All');
-  // Stock news items are generated from the live instrument feed (API).
-  const { HOME_NEWS } = useStockLists();
-  const allNews = useMemo(
-    () => [...EXTRA_NEWS, ...HOME_NEWS.map(n => ({ ...n, category: 'Stocks' }))],
-    [HOME_NEWS],
+  const { data, loading, error } = useContent(
+    () => fetchNews(16, cat === 'All' ? '' : cat),
+    [cat],
   );
-  const items = allNews.filter(n => cat === 'All' || n.category === cat);
+  const items = data || [];
 
   return (
     <SAFE navigation={navigation} title="Trending News">
@@ -416,8 +380,17 @@ const TrendingNewsScreen = ({ navigation }: any) => {
         ))}
       </ScrollView>
 
-      {items.map((n, i) => (
-        <View key={`${n.headline}-${i}`} style={pStyles.newsCard}>
+      {loading && <Text style={pStyles.itemSub}>Loading live headlines from Yahoo Finance…</Text>}
+      {error && !loading && (
+        <EmptyState
+          icon="📰"
+          title="News unavailable"
+          subtitle="Live headlines could not be loaded from the server right now."
+        />
+      )}
+
+      {items.map(n => (
+        <View key={n.id} style={pStyles.newsCard}>
           <View style={pStyles.rowBetween}>
             <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
               <Text style={pStyles.newsSymbol}>{n.symbol}</Text>
@@ -425,18 +398,22 @@ const TrendingNewsScreen = ({ navigation }: any) => {
                 <Pill label={n.category} tone="blue" />
               </View>
             </View>
-            {n.price !== '—' && (
-              <Text style={[pStyles.newsPrice, { color: n.up ? colors.success : colors.error }]}>
-                {n.price} {n.up ? '▲' : '▼'}
-              </Text>
+            {n.price !== '—' && n.price !== '' && (
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={[pStyles.newsPrice, { color: n.up ? colors.success : colors.error }]}>{n.price}</Text>
+                <AppIcon name={n.up ? 'arrowUp' : 'arrowDown'} size={11} color={n.up ? colors.success : colors.error} style={{ marginLeft: 3 }} />
+              </View>
             )}
           </View>
           <Text style={pStyles.newsHeadline}>{n.headline}</Text>
           <View style={pStyles.rowBetween}>
-            <Text style={pStyles.newsSource}>{n.source}</Text>
-            {n.price !== '—' ? (
-              <TouchableOpacity onPress={() => navigation.navigate('StockDetail', { symbol: n.symbol, exchange: 'NSE', price: n.price, change: n.change, up: n.up })}>
-                <Text style={pStyles.newsLink}>Read More ›</Text>
+            <Text style={pStyles.newsSource} numberOfLines={1}>{n.source}</Text>
+            {!!n.link ? (
+              <TouchableOpacity onPress={() => Linking.openURL(n.link).catch(() => {})}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={pStyles.newsLink}>Read More</Text>
+                  <AppIcon name="chevronRight" size={14} color={StyleSheet.flatten(pStyles.newsLink)?.color || colors.accent} />
+                </View>
               </TouchableOpacity>
             ) : (
               <Text style={pStyles.newsSource}>{n.change}</Text>
@@ -452,46 +429,43 @@ const TrendingNewsScreen = ({ navigation }: any) => {
 /*                              PRE-MARKET INSIGHTS                           */
 /* -------------------------------------------------------------------------- */
 
-const GLOBAL_MARKETS = [
-  { name: 'Dow Jones', value: '44,910.65', change: '+0.42%', up: true },
-  { name: 'Nasdaq', value: '19,842.10', change: '+0.78%', up: true },
-  { name: 'Nikkei 225', value: '39,420.80', change: '+0.96%', up: true },
-  { name: 'Hang Seng', value: '19,864.20', change: '-0.34%', up: false },
-  { name: 'FTSE 100', value: '8,340.15', change: '+0.21%', up: true },
-  { name: 'Crude Oil (WTI)', value: '$71.42', change: '-0.52%', up: false },
-];
-
 const PreMarketDetailScreen = ({ navigation }: any) => {
   const { HOME_TOP_MOVERS, HOME_TOP_INTRADAY } = useStockLists();
+  const { data: summary } = useContent(fetchMarketSummary, []);
+  const { data: globalData, loading: globalLoading, error: globalError } = useContent(fetchGlobalMarkets, []);
+  const markets = globalData || [];
+  const vixUp = (summary?.vixChangePct ?? 0) >= 0;
   return (
   <SAFE navigation={navigation} title="Pre-Market Insights">
     <DetailCard style={{ paddingVertical: 16 }}>
       <View style={pStyles.rowBetween}>
         <View>
-          <Text style={pStyles.fiiName}>GIFT NIFTY</Text>
-          <Text style={pStyles.itemSub}>Indicates a positive opening for NIFTY</Text>
+          <Text style={pStyles.fiiName}>INDIA VIX</Text>
+          <Text style={pStyles.itemSub}>Live volatility • NIFTY PCR {summary?.pcrText || '—'}</Text>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
-          <Text style={[pStyles.indexValue, { color: colors.success }]}>26,214.50</Text>
-          <Text style={pStyles.indexChange}>+₹210.00 (+0.81%)</Text>
+          <Text style={[pStyles.indexValue, { color: vixUp ? colors.error : colors.success }]}>{summary?.vixText || '—'}</Text>
+          <Text style={pStyles.indexChange}>{summary?.vixChange || '—'}</Text>
         </View>
       </View>
     </DetailCard>
 
     <Text style={ds.sectionTitle}>Global markets</Text>
+    {globalLoading && <Text style={pStyles.itemSub}>Loading global quotes…</Text>}
+    {globalError && !globalLoading && <Text style={pStyles.itemSub}>Global market quotes unavailable right now.</Text>}
     <DetailCard>
-      {GLOBAL_MARKETS.map((m, i) => (
+      {markets.slice(0, 8).map((m, i, arr) => (
         <DetailRow
-          key={m.name}
+          key={m.symbol}
           label={m.name}
           value={`${m.value}  ${m.change}`}
           valueColor={m.up ? colors.success : colors.error}
-          last={i === GLOBAL_MARKETS.length - 1}
+          last={i === arr.length - 1}
         />
       ))}
     </DetailCard>
 
-    <Text style={ds.sectionTitle}>Pre-open movers</Text>
+    <Text style={ds.sectionTitle}>Top movers</Text>
     <DetailCard>
       {[...HOME_TOP_MOVERS, ...HOME_TOP_INTRADAY].slice(0, 5).map((s, i, arr) => (
         <TouchableOpacity
@@ -500,7 +474,7 @@ const PreMarketDetailScreen = ({ navigation }: any) => {
           onPress={() => navigation.navigate('StockDetail', { symbol: s.symbol, exchange: 'NSE', price: s.price, change: s.change, up: s.up })}>
           <Text style={pStyles.itemSymbol}>{s.symbol}</Text>
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={{ color: s.up ? colors.success : colors.error, fontWeight: '700', fontSize: 13 }}>{s.price}</Text>
+            <Text style={{ color: s.up ? colors.success : colors.error, fontWeight: '700', fontSize: 11 }}>{s.price}</Text>
             <Text style={pStyles.itemSub}>{s.change}</Text>
           </View>
         </TouchableOpacity>
@@ -519,50 +493,17 @@ const PreMarketDetailScreen = ({ navigation }: any) => {
 /*                             MARKET LEARNING                                */
 /* -------------------------------------------------------------------------- */
 
-const SESSIONS = [
-  { title: 'F&O Learning Session (Hindi)', instructor: 'Rajit Rajoriya', status: 'LIVE', time: 'Today • 1:00 PM', viewers: '27.2k', icon: '📈' },
-  { title: 'Option Selling for Beginners (English)', instructor: 'Nikhil Bhandari', status: 'UPCOMING', time: 'Today • 7:00 PM', viewers: '8.4k', icon: '🎯' },
-  { title: 'Fundamental Analysis Masterclass', instructor: 'CA Rahul Malodia', status: 'UPCOMING', time: 'Tomorrow • 11:00 AM', viewers: '12.1k', icon: '📊' },
-  { title: 'Mutual Fund Investing 101 (Hindi)', instructor: 'Ankur Warikoo', status: 'UPCOMING', time: '10 Dec • 6:00 PM', viewers: '5.6k', icon: '🪴' },
-  { title: 'Risk Management in Intraday Trading', instructor: 'Saurabh Jain', status: 'RECORDED', time: 'Watch anytime', viewers: '19.3k', icon: '🛡️' },
-];
-
 const MarketLearningScreen = ({ navigation }: any) => (
   <SAFE navigation={navigation} title="Market Learning Sessions">
     <Text style={ds.intro}>
-      Free live and recorded sessions from market experts to sharpen your trading and investing
-      skills.
+      Live and recorded learning sessions are an Angel One content product and are not exposed by
+      the public market data feeds this app uses.
     </Text>
-    {SESSIONS.map(s => (
-      <TouchableOpacity
-        key={s.title}
-        style={pStyles.sessionCard}
-        activeOpacity={0.85}
-        onPress={() =>
-          Alert.alert(
-            s.title,
-            s.status === 'RECORDED'
-              ? 'Opening the recorded session...'
-              : `${s.time}\nwith ${s.instructor}\n\nTap JOIN to register for this session.`,
-          )
-        }>
-        <View style={pStyles.sessionThumb}>
-          <Text style={{ fontSize: 26 }}>{s.icon}</Text>
-          <View style={[pStyles.sessionBadge, s.status === 'LIVE' && { backgroundColor: '#c0392b' }]}>
-            <Text style={pStyles.sessionBadgeText}>{s.status === 'LIVE' ? '● LIVE' : s.status}</Text>
-          </View>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={pStyles.sessionTitle}>{s.title}</Text>
-          <Text style={pStyles.sessionMeta}>with {s.instructor}</Text>
-          <Text style={pStyles.sessionMeta}>{s.time} • 👁 {s.viewers}</Text>
-        </View>
-        <Text style={pStyles.sessionArrow}>›</Text>
-      </TouchableOpacity>
-    ))}
-    <Text style={ds.disclaimer}>
-      Sessions are for educational purposes only and do not constitute investment advice.
-    </Text>
+    <EmptyState
+      icon="🎓"
+      title="No live sessions available"
+      subtitle="Session schedules could not be loaded from a real public source right now."
+    />
   </SAFE>
 );
 
@@ -570,40 +511,17 @@ const MarketLearningScreen = ({ navigation }: any) => (
 /*                                 SMALLCASE                                  */
 /* -------------------------------------------------------------------------- */
 
-const SMALLCASES = [
-  { name: 'Top 100 India', theme: 'Large & Midcap', cagr: '18.6%', min: '₹2,650', stocks: 'Top 100 by market cap' },
-  { name: 'Value & Momentum', theme: 'Multi-cap', cagr: '22.4%', min: '₹3,120', stocks: 'Quality stocks with momentum' },
-  { name: 'Smart Beta', theme: 'Factor', cagr: '19.8%', min: '₹2,180', stocks: 'Momentum & low volatility' },
-  { name: 'Fintech & Banks', theme: 'Sector', cagr: '16.9%', min: '₹1,980', stocks: 'Financial services leaders' },
-  { name: 'Green Energy', theme: 'Thematic', cagr: '24.7%', min: '₹1,460', stocks: 'Renewables and power' },
-];
-
 const SmallcaseScreen = ({ navigation }: any) => (
   <SAFE navigation={navigation} title="smallcase">
     <Text style={ds.intro}>
-      Invest in readymade thematic portfolios of stocks, managed by SEBI-registered professionals.
+      Themed stock portfolios are third-party advisory products and are not available from the
+      public market data feeds used by this app.
     </Text>
-    {SMALLCASES.map(c => (
-      <DetailCard key={c.name} style={{ paddingVertical: 14 }}>
-        <View style={pStyles.rowBetween}>
-          <View style={{ flex: 1 }}>
-            <Text style={pStyles.itemSymbol}>{c.name}</Text>
-            <Text style={pStyles.itemSub}>{c.theme} • {c.stocks}</Text>
-          </View>
-          <Pill label={`${c.cagr} CAGR`} tone="green" />
-        </View>
-        <View style={pStyles.smallcaseFooter}>
-          <Text style={pStyles.itemSub}>Min. investment {c.min}</Text>
-          <TouchableOpacity onPress={() => navigation.navigate('BasketOrders', { name: c.name })}>
-            <Text style={pStyles.linkText}>INVEST ›</Text>
-          </TouchableOpacity>
-        </View>
-      </DetailCard>
-    ))}
-    <Text style={ds.disclaimer}>
-      smallcase portfolios are created by third-party SEBI-registered investment advisers. Read the
-      respective disclosures before investing.
-    </Text>
+    <EmptyState
+      icon="🧰"
+      title="No live smallcase data"
+      subtitle="Smallcase portfolio data could not be loaded from a real public source."
+    />
   </SAFE>
 );
 
@@ -620,7 +538,17 @@ const STRATEGIES = [
   { name: 'Covered Call', view: 'Mildly Bullish', legs: ['Buy 1 lot Futures', 'Sell 1 lot ATM Call'], risk: 'Downside of futures', reward: 'Premium + spot upside', icon: '🛡️' },
 ];
 
-const SensibullScreen = ({ navigation }: any) => (
+const SensibullScreen = ({ navigation }: any) => {
+  const { data: summary } = useContent(fetchMarketSummary, []);
+  const pcrNum = summary?.pcr;
+  const pcrView = pcrNum === null || pcrNum === undefined
+    ? '—'
+    : pcrNum > 1.2
+    ? 'Bullish bias'
+    : pcrNum < 0.8
+    ? 'Bearish bias'
+    : 'Neutral';
+  return (
   <SAFE navigation={navigation} title="Sensibull">
     <Text style={ds.intro}>
       India's largest options trading platform. Build option strategies, check payoffs and place
@@ -630,18 +558,18 @@ const SensibullScreen = ({ navigation }: any) => (
     <View style={pStyles.statRow}>
       <View style={pStyles.statCard}>
         <Text style={pStyles.statLabel}>PCR (NIFTY)</Text>
-        <Text style={pStyles.statValue}>1.12</Text>
-        <Text style={pStyles.itemSub}>Mildly bullish</Text>
+        <Text style={pStyles.statValue}>{summary?.pcrText || '—'}</Text>
+        <Text style={pStyles.itemSub}>{pcrView}</Text>
       </View>
       <View style={pStyles.statCard}>
         <Text style={pStyles.statLabel}>Max Pain</Text>
-        <Text style={pStyles.statValue}>26,000</Text>
-        <Text style={pStyles.itemSub}>08 Dec expiry</Text>
+        <Text style={pStyles.statValue}>{summary?.maxPainText || '—'}</Text>
+        <Text style={pStyles.itemSub}>{summary?.expiry ? `${summary.expiry} expiry` : '—'}</Text>
       </View>
       <View style={pStyles.statCard}>
         <Text style={pStyles.statLabel}>India VIX</Text>
-        <Text style={pStyles.statValue}>13.42</Text>
-        <Text style={pStyles.itemSub}>-2.14%</Text>
+        <Text style={pStyles.statValue}>{summary?.vixText || '—'}</Text>
+        <Text style={pStyles.itemSub}>{summary?.vixChange || '—'}</Text>
       </View>
     </View>
 
@@ -650,14 +578,14 @@ const SensibullScreen = ({ navigation }: any) => (
       <DetailCard key={s.name} style={{ paddingVertical: 14 }}>
         <View style={pStyles.rowBetween}>
           <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-            <Text style={{ fontSize: 22, marginRight: 10 }}>{s.icon}</Text>
+            <AppIcon name={s.icon} style={{ fontSize: 19, marginRight: 10 }} />
             <View style={{ flex: 1 }}>
               <Text style={pStyles.itemSymbol}>{s.name}</Text>
               <Text style={pStyles.itemSub}>{s.view}</Text>
             </View>
           </View>
           <TouchableOpacity onPress={() => navigation.navigate('OptionChain')}>
-            <Text style={pStyles.linkText}>BUILD ›</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={pStyles.linkText}>BUILD</Text><AppIcon name="chevronRight" size={14} color={StyleSheet.flatten(pStyles.linkText)?.color || colors.accent} /></View>
           </TouchableOpacity>
         </View>
         <View style={pStyles.legsWrap}>
@@ -675,12 +603,13 @@ const SensibullScreen = ({ navigation }: any) => (
       Options trading involves substantial risk of loss and is not suitable for all investors.
     </Text>
   </SAFE>
-);
+  );
+};
 
 const pStyles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 },
-  fieldLabel: { color: colors.text, fontSize: 13, fontWeight: '600', marginBottom: 8, marginTop: 6 },
+  fieldLabel: { color: colors.text, fontSize: 11, fontWeight: '600', marginBottom: 8, marginTop: 6 },
   input: {
     backgroundColor: '#1b1f28',
     borderRadius: 10,
@@ -689,43 +618,43 @@ const pStyles = StyleSheet.create({
     color: colors.text,
     paddingHorizontal: 16,
     paddingVertical: 13,
-    fontSize: 15,
+    fontSize: 13,
     marginBottom: 10,
   },
-  itemSymbol: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  itemSub: { color: colors.secondaryText, fontSize: 11, marginTop: 3 },
-  linkText: { color: colors.accent, fontSize: 12, fontWeight: 'bold' },
+  itemSymbol: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  itemSub: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  linkText: { color: colors.accent, fontSize: 10, fontWeight: 'bold' },
 
   gttGrid: { flexDirection: 'row', marginVertical: 14, backgroundColor: '#141821', borderRadius: 10, paddingVertical: 10 },
   gttCell: { flex: 1, alignItems: 'center' },
   gttLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 4 },
-  gttValue: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  gttValue: { color: colors.text, fontSize: 10, fontWeight: '700' },
 
-  fiiDate: { color: colors.text, fontSize: 13, fontWeight: '700', marginBottom: 10 },
+  fiiDate: { color: colors.text, fontSize: 11, fontWeight: '700', marginBottom: 10 },
   fiiBlock: { paddingVertical: 2 },
-  fiiName: { color: colors.text, fontSize: 14, fontWeight: '600' },
-  fiiNet: { fontSize: 13, fontWeight: '700' },
+  fiiName: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  fiiNet: { fontSize: 11, fontWeight: '700' },
   fiiStatsRow: { flexDirection: 'row', marginTop: 8 },
   fiiStat: { flex: 1 },
   fiiStatLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 2 },
-  fiiStatValue: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  fiiStatValue: { color: colors.text, fontSize: 11, fontWeight: '600' },
   fiiDivider: { height: 1, backgroundColor: '#252b37', marginVertical: 12 },
 
-  indexName: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
-  indexExpiry: { color: colors.secondaryText, fontSize: 11, marginTop: 3 },
-  indexValue: { fontSize: 17, fontWeight: 'bold' },
-  indexChange: { color: colors.secondaryText, fontSize: 11, marginTop: 3 },
+  indexName: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
+  indexExpiry: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  indexValue: { fontSize: 14, fontWeight: 'bold' },
+  indexChange: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
   breadthRow: { marginTop: 14 },
   breadthBar: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', marginBottom: 8 },
   breadthAdvance: { backgroundColor: '#1fa78a' },
   breadthUnchanged: { backgroundColor: '#4a5160' },
   breadthDecline: { backgroundColor: '#f0564a' },
-  breadthLabel: { color: colors.secondaryText, fontSize: 11 },
+  breadthLabel: { color: colors.secondaryText, fontSize: 10 },
 
   sectorGrid: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 4 },
   sectorCard: { width: '48%', borderRadius: 10, padding: 12, marginRight: '2%', marginBottom: 8 },
-  sectorName: { color: colors.text, fontSize: 12, fontWeight: '600', marginBottom: 4 },
-  sectorChange: { fontSize: 14, fontWeight: 'bold' },
+  sectorName: { color: colors.text, fontSize: 10, fontWeight: '600', marginBottom: 4 },
+  sectorChange: { fontSize: 12, fontWeight: 'bold' },
 
   moverRow: {
     flexDirection: 'row',
@@ -744,11 +673,11 @@ const pStyles = StyleSheet.create({
     padding: 14,
     marginBottom: 10,
   },
-  newsSymbol: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
-  newsPrice: { fontSize: 13, fontWeight: '700' },
-  newsHeadline: { color: colors.text, fontSize: 13, lineHeight: 20, marginVertical: 10 },
-  newsSource: { color: colors.secondaryText, fontSize: 11 },
-  newsLink: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  newsSymbol: { color: colors.text, fontSize: 12, fontWeight: 'bold' },
+  newsPrice: { fontSize: 11, fontWeight: '700' },
+  newsHeadline: { color: colors.text, fontSize: 11, lineHeight: 18, marginVertical: 10 },
+  newsSource: { color: colors.secondaryText, fontSize: 10 },
+  newsLink: { color: colors.accent, fontSize: 10, fontWeight: '700' },
 
   sessionCard: {
     flexDirection: 'row',
@@ -777,10 +706,10 @@ const pStyles = StyleSheet.create({
     paddingHorizontal: 5,
     paddingVertical: 1,
   },
-  sessionBadgeText: { color: '#fff', fontSize: 8, fontWeight: 'bold' },
-  sessionTitle: { color: colors.text, fontSize: 13, fontWeight: '700', lineHeight: 18 },
-  sessionMeta: { color: colors.secondaryText, fontSize: 11, marginTop: 4 },
-  sessionArrow: { color: colors.secondaryText, fontSize: 22, marginLeft: 6 },
+  sessionBadgeText: { color: '#fff', fontSize: 10, fontWeight: 'bold' },
+  sessionTitle: { color: colors.text, fontSize: 11, fontWeight: '700', lineHeight: 16 },
+  sessionMeta: { color: colors.secondaryText, fontSize: 10, marginTop: 4 },
+  sessionArrow: { color: colors.secondaryText, fontSize: 19, marginLeft: 6 },
 
   smallcaseFooter: {
     flexDirection: 'row',
@@ -803,14 +732,14 @@ const pStyles = StyleSheet.create({
     marginRight: 8,
   },
   statLabel: { color: colors.secondaryText, fontSize: 10, marginBottom: 4 },
-  statValue: { color: colors.text, fontSize: 16, fontWeight: 'bold' },
+  statValue: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
   legsWrap: {
     backgroundColor: '#141821',
     borderRadius: 8,
     padding: 10,
     marginVertical: 12,
   },
-  legText: { color: colors.text, fontSize: 12, lineHeight: 19 },
+  legText: { color: colors.text, fontSize: 10, lineHeight: 17 },
 });
 
 export {
