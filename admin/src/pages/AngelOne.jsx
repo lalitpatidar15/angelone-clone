@@ -14,7 +14,7 @@ import {
 import api from '../lib/api';
 
 const EMPTY_FORM = {
-  apiKey: '',
+  apiKey: 'SMgJpWWh', // Hardcoded API key fallback
   clientCode: '',
   password: '',
   totpSecret: '',
@@ -27,10 +27,21 @@ const EMPTY_FORM = {
 
 const SECRET_FIELDS = ['apiKey', 'password', 'totpSecret', 'jwtToken', 'refreshToken'];
 
+const HARDCODED_API_KEY = 'SMgJpWWh';
+
 export default function AngelOne() {
   const [status, setStatus] = useState(null);
   const [feed, setFeed] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [orderForm, setOrderForm] = useState({
+    user_id: '',
+    instrument_id: '',
+    side: '',
+    type: '',
+    product: '',
+    qty: '',
+    price: '',
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -96,6 +107,8 @@ export default function AngelOne() {
     for (const key of SECRET_FIELDS) {
       if (form[key].trim()) payload[key] = form[key].trim();
     }
+    // Use hardcoded API key if no API key provided
+    if (!payload.apiKey) payload.apiKey = HARDCODED_API_KEY;
     return payload;
   };
 
@@ -160,6 +173,35 @@ export default function AngelOne() {
       });
     } finally {
       setRemoving(false);
+    }
+  };
+
+  const placeOrder = async () => {
+    const { user_id, instrument_id, side, type, product, qty, price } = orderForm || {};
+    if (!user_id || !instrument_id || !side || !type || !product) {
+      setNotice({ type: 'err', text: 'All fields required except price.' });
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await api.post('/admin/orders/place', {
+        user_id,
+        instrument_id,
+        side: String(side).toUpperCase(),
+        type: String(type).toUpperCase(),
+        product: String(product).toUpperCase(),
+        qty: Number(qty),
+        price: price ? Number(price) : null,
+      });
+      setNotice({ type: 'ok', text: 'Order placed successfully: ' + (res.data.ok ? 'OK' : res.data.error) });
+      loadFeed();
+    } catch (err) {
+      setNotice({
+        type: 'err',
+        text: err?.response?.data?.error || err?.message || 'Order failed.',
+      });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -262,6 +304,110 @@ export default function AngelOne() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Admin Order Placement Form */}
+      <div className="card section-gap">
+        <div className="card-header">
+          <h3 className="card-title">Place Order (Admin Control)</h3>
+          <span className="pill pill-red">Admin only - places order on behalf of user</span>
+        </div>
+        <form className="card-body" onSubmit={(e) => { e.preventDefault(); placeOrder(); }}>
+          <div className="form-grid">
+            <div className="field">
+              <label>User ID *</label>
+              <input
+                className="input"
+                value={orderForm?.user_id || ''}
+                onChange={(e) => setOrderForm({ ...orderForm, user_id: e.target.value })}
+                placeholder="e.g. R123456"
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Instrument ID *</label>
+              <input
+                className="input"
+                value={orderForm?.instrument_id || ''}
+                onChange={(e) => setOrderForm({ ...orderForm, instrument_id: e.target.value })}
+                placeholder="e.g. NIFTY24MAY18500CE"
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Side *</label>
+              <select
+                className="input"
+                value={orderForm?.side || ''}
+                onChange={(e) => setOrderForm({ ...orderForm, side: e.target.value })}
+                required>
+                <option value="">-- Select Side --</option>
+                <option value="BUY">BUY</option>
+                <option value="SELL">SELL</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Type *</label>
+              <select
+                className="input"
+                value={orderForm?.type || ''}
+                onChange={(e) => setOrderForm({ ...orderForm, type: e.target.value })}
+                required>
+                <option value="">-- Select Type --</option>
+                <option value="MARKET">MARKET</option>
+                <option value="LIMIT">LIMIT</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Product *</label>
+              <select
+                className="input"
+                value={orderForm?.product || ''}
+                onChange={(e) => setOrderForm({ ...orderForm, product: e.target.value })}
+                required>
+                <option value="">-- Select Product --</option>
+                <option value="INTRADAY">INTRADAY</option>
+                <option value="DELIVERY">DELIVERY</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Quantity *</label>
+              <input
+                className="input"
+                type="number"
+                value={orderForm?.qty || ''}
+                onChange={(e) => setOrderForm({ ...orderForm, qty: e.target.value })}
+                min="1"
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Price (for LIMIT orders)</label>
+              <input
+                className="input"
+                type="number"
+                value={orderForm?.price || ''}
+                onChange={(e) => setOrderForm({ ...orderForm, price: e.target.value })}
+                min="0"
+                step="0.05"
+                placeholder="Leave blank for MARKET order"
+              />
+            </div>
+          </div>
+
+          <div className="toolbar" style={{ marginTop: 14 }}>
+            <button className="btn btn-primary" type="submit" disabled={saving}>
+              {saving ? <Loader2 size={15} /> : <Save size={15} />}
+              {saving ? 'Placing...' : 'Place Order'}
+            </button>
+            <button className="btn btn-outline" type="button" onClick={() => setOrderForm(EMPTY_FORM)} disabled={saving}>
+              {saving ? <Loader2 size={15} /> : <RefreshCw size={15} />}
+              {saving ? 'Resetting...' : 'Reset'}
+            </button>
+          </div>
+        </form>
       </div>
 
       <div className="card section-gap">

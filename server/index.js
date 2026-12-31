@@ -51,6 +51,7 @@ import {
 // Hardcoded configuration (no .env required - works out of the box)
 const PORT = 4000;
 const JWT_SECRET = 'angelone-demo-secret-change-me';
+const ANGEL_API_KEY = 'SMgJpWWh'; // Hardcoded API key for Angel One SmartAPI fallback
 // MongoDB Atlas connection string (hardcoded - replace with your cluster URI)
 const MONGODB_URI = 'mongodb+srv://lalitpatidar1524_db_user:hlMKB1S8jcZ2tL6w@cluster0.g1leamc.mongodb.net/angelone?retryWrites=true&w=majority';
 
@@ -1255,6 +1256,33 @@ app.get('/api/admin/stats', auth, adminOnly, async (req, res) => {
   ]);
   const volume = volumeAgg[0]?.v || 0;
   res.json({ stats: { users, orders, trades, volume, openPositions } });
+});
+
+app.get('/api/admin/auth-stats', auth, adminOnly, async (req, res) => {
+  const db = req.db;
+  const totalUsers = await db.collection('users').countDocuments({});
+  const usersWithPinSet = await db.collection('users').countDocuments({ pin_set_at: { $exists: true } });
+  const [totalOtpCodes, otpStats] = await Promise.all([
+    db.collection('otp_codes').countDocuments({}),
+    db.collection('otp_codes').aggregate([
+      { $group: { _id: '$user_id', total: { $sum: 1 }, maxAttempts: { $max: '$attempts' }, lastUsed: { $max: '$created_at' } } }
+    ]).toArray(),
+  ]);
+  const avgAttempts = totalOtpCodes > 0
+    ? (await db.collection('otp_codes').aggregate([
+        { $group: { _id: null, avg: { $avg: '$attempts' } } }
+      ]))[0]?.avg || 0
+    : 0;
+  res.json({
+    authStats: {
+      totalOtpCodes,
+      usersWithPinSet,
+      totalUsers,
+      avgOtpAttempts: Math.round(avgAttempts * 100) / 100,
+      otpCodesByUser: otpStats.length,
+    },
+    timestamp: new Date().toISOString(),
+  });
 });
 
 app.get('/api/admin/users', auth, adminOnly, async (req, res) => {

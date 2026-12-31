@@ -6,7 +6,6 @@ import {
   StyleSheet,
   StatusBar,
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { colors } from '../theme/colors';
@@ -57,7 +56,9 @@ const ClientIdScreen = ({ navigation }: any) => {
             <AppIcon name="arrowLeft" size={24} color={colors.text} />
           </TouchableOpacity>
 
-          <Text style={styles.title}>Enter your Client Id</Text>
+          <View style={styles.headerInner}>
+            <Text style={styles.title}>Enter your Client Id</Text>
+          </View>
 
           <View style={styles.inputContainer}>
             <Text style={styles.label}>Client ID</Text>
@@ -83,7 +84,7 @@ const ClientIdScreen = ({ navigation }: any) => {
           <Text style={styles.footerText}>
             By clicking Next, I agree to the{' '}
             <Text style={styles.link} onPress={() => navigation.navigate('RiskDisclosure')}>
-              Angel One T&amp;C
+              Angel One T&C
             </Text>
             , and Research Anal...
             <Text style={styles.readMore} onPress={() => navigation.navigate('RiskDisclosure')}>
@@ -129,12 +130,18 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
     alignSelf: 'flex-start',
   },
+  headerInner: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 20,
+    paddingHorizontal: 20,
+  },
   title: {
     color: colors.text,
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '600',
-    marginBottom: 44,
-    paddingHorizontal: 20,
+    marginBottom: 0,
   },
   inputContainer: {
     paddingHorizontal: 20,
@@ -160,6 +167,7 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: 20,
     paddingBottom: 20,
+    backgroundColor: '#181b24',
   },
   footerText: {
     color: colors.secondaryText,

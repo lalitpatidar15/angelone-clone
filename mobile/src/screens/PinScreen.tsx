@@ -258,6 +258,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 8,
     paddingBottom: 44,
+    backgroundColor: '#3B5AF1',
   },
   switchBtn: {
     alignSelf: 'flex-end',
@@ -375,43 +376,6 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 24,
     fontWeight: '500',
-  },
-  noTokenBody: {
-    flex: 1,
-    backgroundColor: '#181b24',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    marginTop: -24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 30,
-  },
-  noTokenTitle: {
-    color: colors.text,
-    fontSize: 18,
-    fontWeight: '700',
-    marginTop: 16,
-    textAlign: 'center',
-  },
-  noTokenSub: {
-    color: colors.secondaryText,
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: 'center',
-    marginTop: 8,
-    marginBottom: 24,
-  },
-  noTokenBtn: {
-    backgroundColor: '#4D6BFF',
-    paddingHorizontal: 28,
-    paddingVertical: 14,
-    borderRadius: 8,
-  },
-  noTokenBtnText: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.4,
   },
 });
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import api from '../lib/api';
 import { fmtINR, fmtCompact, pnlClass, signNum } from '../utils/format';
-import { Users, ShoppingBag, ArrowLeftRight, Briefcase, TrendingUp } from 'lucide-react';
+import { Users, ShoppingBag, ArrowLeftRight, Briefcase, TrendingUp, Zap, Shield, Repeat } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
 const POLL_MS = 15000;
@@ -20,16 +20,19 @@ export default function Dashboard() {
   // All data comes live from the API: stats/orders/positions from MongoDB
   // (with live instrument prices) and the NIFTY chart from Yahoo Finance
   // (Angel One SmartAPI when configured). Nothing is simulated.
+  const [authStats, setAuthStats] = useState(null);
+
   const load = async (silent = false) => {
     if (busyRef.current) return;
     busyRef.current = true;
     try {
-      const [s, o, p, idx, cd] = await Promise.allSettled([
+      const [s, o, p, idx, cd, auth] = await Promise.allSettled([
         api.get('/admin/stats'),
         api.get('/admin/orders'),
         api.get('/admin/positions'),
         api.get('/market/indices'),
         api.get('/market/live/candles', { params: { symbol: 'NIFTY', range: '1D' } }),
+        api.get('/admin/auth-stats'),
       ]);
       if (s.status === 'fulfilled') setStats(s.value.data.stats);
       if (o.status === 'fulfilled') setOrders((o.value.data.orders || []).slice(0, 8));
@@ -43,6 +46,7 @@ export default function Dashboard() {
       if (cd.status === 'fulfilled' && Array.isArray(cd.value.data.candles)) {
         setCandles(cd.value.data.candles);
       }
+      if (auth.status === 'fulfilled') setAuthStats(auth.value.data.authStats);
       setLastUpdated(new Date());
     } finally {
       busyRef.current = false;
@@ -84,6 +88,10 @@ export default function Dashboard() {
     { label: 'Total Orders', value: stats?.orders ?? '-', icon: ShoppingBag, color: '#0f9d6a', bg: '#eaf8f1', delta: 'All time orders placed' },
     { label: 'Trade Volume', value: stats ? `₹${fmtCompact(stats.volume)}` : '-', icon: ArrowLeftRight, color: '#e08a00', bg: '#fff7e6', delta: 'Gross traded value' },
     { label: 'Open Positions', value: stats?.openPositions ?? '-', icon: Briefcase, color: '#e45555', bg: '#fdecec', delta: 'Currently open positions' },
+    { label: 'OTP Codes Active', value: authStats?.totalOtpCodes ?? '-', icon: Zap, color: '#e08a00', bg: '#fff7e6', delta: 'Pending OTP verifications' },
+    { label: 'Users with PIN', value: authStats?.usersWithPinSet ?? '-', icon: Shield, color: '#3f5bd9', bg: '#eef2ff', delta: 'Users who set 4-digit login PIN' },
+    { label: 'Total Users', value: authStats?.totalUsers ?? '-', icon: Users, color: '#3f5bd9', bg: '#eef2ff', delta: 'Registered users on platform' },
+    { label: 'Avg OTP Attempts', value: authStats?.avgOtpAttempts ?? '-', icon: Repeat, color: '#e08a00', bg: '#fff7e6', delta: 'Average OTP verification attempts' },
   ];
 
   return (
@@ -117,6 +125,26 @@ export default function Dashboard() {
             </div>
           );
         })}
+        {/* Auth flow stats cards - show below main cards when auth data is available */}
+        {authStats && (
+          <div className="stat-card" style={{ marginTop: 12, borderLeft: '3px solid #3B5AF1' }}>
+            <div className="stat-label" style={{ fontSize: 11, color: '#5b73e8' }}>Auth Flow Status</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 6 }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{authStats.totalOtpCodes}</div>
+                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>OTP Codes</div>
+              </div>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{authStats.usersWithPinSet}</div>
+                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>PIN Set</div>
+              </div>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{authStats.totalUsers}</div>
+                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Total Users</div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="split section-gap">

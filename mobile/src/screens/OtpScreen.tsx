@@ -100,7 +100,6 @@ const OtpScreen = ({ navigation, route }: any) => {
     }
     const next = [...digits];
     if (clean.length > 1) {
-      // Handle SMS autofill / paste of the full OTP.
       clean
         .slice(0, OTP_LENGTH)
         .split('')
@@ -204,7 +203,7 @@ const OtpScreen = ({ navigation, route }: any) => {
           {!!demoOtp && (
             <View style={styles.demoBox}>
               <Text style={styles.demoText}>
-                No SMS gateway on this demo server · OTP:{' '}
+                No SMS gateway on this demo server · OTP{' '}
                 <Text style={styles.demoOtp}>{demoOtp}</Text>
               </Text>
             </View>
@@ -239,12 +238,12 @@ const OtpScreen = ({ navigation, route }: any) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#3B5AF1',
   },
   blueHeader: {
     height: 176,
     alignItems: 'center',
     paddingTop: 6,
+    backgroundColor: '#3B5AF1',
   },
   backButton: {
     alignSelf: 'flex-start',

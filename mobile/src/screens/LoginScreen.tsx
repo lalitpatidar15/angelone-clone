@@ -6,9 +6,8 @@ import {
   StyleSheet,
   StatusBar,
   ScrollView,
-  ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
@@ -90,8 +89,7 @@ const LoginScreen = ({ navigation }: any) => {
 
           <Text style={styles.title}>100% Paperless KYC</Text>
           <Text style={styles.subtitle}>
-            Invest &amp; trade in Mutual Funds, Stocks, IPOs, ETFs, F&amp;O, SGBs, Commodities &amp;
-            Currencies
+            Invest & trade in Mutual Funds, Stocks, IPOs, ETFs, F&O, SGBs, Commodities & Currencies
           </Text>
 
           <View style={styles.dots}>
@@ -119,13 +117,12 @@ const LoginScreen = ({ navigation }: any) => {
           <Text style={styles.footerText}>
             By clicking Next, I agree to the{' '}
             <Text style={styles.link} onPress={() => navigation.navigate('RiskDisclosure')}>
-              AOL T&amp;C
+              AOL T&C
             </Text>{' '}
             and{' '}
             <Text style={styles.link} onPress={() => navigation.navigate('RiskDisclosure')}>
-              AFAPL T&amp;C
-            </Text>
-            . This page...
+              AFAPL T&C
+            </Text>. This page...
             <Text style={styles.readMore} onPress={() => navigation.navigate('RiskDisclosure')}>
               {' '}
               READ MORE
@@ -173,12 +170,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 8,
+    paddingHorizontal: 20,
   },
   illusWrap: {
     height: 190,
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: 4,
+    position: 'relative',
   },
   illusGlow: {
     position: 'absolute',

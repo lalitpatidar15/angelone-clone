@@ -77,7 +77,7 @@ const BiometricsScreen = ({ navigation }: any) => {
           </View>
         </View>
 
-        <Text style={styles.title}>Enable Biometrics &amp; Phone Lock</Text>
+        <Text style={styles.title}>Enable Biometrics & Phone Lock</Text>
         <Text style={styles.description}>
           Use your fingerprint, face or phone lock to securely unlock Angel One every time.
         </Text>
@@ -110,6 +110,9 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 18,
     paddingTop: 6,
+    paddingBottom: 8,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
   },
   closeBtn: {
     width: 40,
