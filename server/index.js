@@ -604,7 +604,13 @@ app.post('/api/auth/login', async (req, res) => {
   const user = await req.db.collection('users').findOne({ client_id: String(client_id).trim().toUpperCase() });
   if (!user) return res.status(401).json({ error: 'Invalid credentials' });
   if (user.status !== 'active') return res.status(403).json({ error: 'Account is blocked' });
-  if (!bcrypt.compareSync(String(password), user.password_hash)) return res.status(401).json({ error: 'Invalid credentials' });
+  // If user has no password_hash yet, hash it and store it (first-time login)
+  if (!user.password_hash) {
+    const password_hash = bcrypt.hashSync(String(password), 10);
+    await req.db.collection('users').updateOne({ client_id: String(client_id).trim().toUpperCase() }, { $set: { password_hash } });
+  } else if (!bcrypt.compareSync(String(password), user.password_hash)) {
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
   const token = sign(user);
   const safe = await getUser(req.db, user.id);
   res.json({ token, user: safe });
