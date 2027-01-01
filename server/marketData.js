@@ -543,7 +543,7 @@ export async function fetchYahooCandles(symbol, rangeInput = '1D') {
 /* -------------------------------------------------------------------------- */
 
 /** How long a stored DB quote is considered fresh before Yahoo is queried again. */
-export const LIVE_PRICE_TTL_MS = 8000;
+export const LIVE_PRICE_TTL_MS = 30000;
 
 // Per-process lock so concurrent requests share one Yahoo refresh / sync.
 const liveRefresh = (globalThis.__angeloneLiveRefresh ??= { promise: null, ensure: null });

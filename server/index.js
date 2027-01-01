@@ -169,6 +169,8 @@ async function joinAdminOrders(db, orders) {
       ...o,
       symbol: i.symbol ?? null,
       instrument_name: i.name ?? null,
+      exchange: i.exchange ?? null,
+      segment: i.segment ?? null,
       user_name: u.name ?? null,
       client_id: u.client_id ?? null,
     };
@@ -1023,18 +1025,22 @@ async function resolveOrderInstrument(db, payload) {
   const anyExchange = payload?.exchange ? null : await col.findOne({ symbol }, NO_ID);
   if (anyExchange) return anyExchange;
 
-  // New / non-equity symbol: try a live quote for reference price first.
+  // New / non-equity symbol: use the admin supplied LTP when present,
+  // otherwise try a live quote for the reference price.
   let quote = null;
-  try {
-    quote = await getLiveQuote(symbol);
-  } catch {
+  const suppliedLtp = Number(payload?.ltp);
+  if (!Number.isFinite(suppliedLtp) || suppliedLtp <= 0) {
     try {
-      quote = await fetchYahooQuote(symbol);
+      quote = await getLiveQuote(symbol);
     } catch {
-      quote = null;
+      try {
+        quote = await fetchYahooQuote(symbol);
+      } catch {
+        quote = null;
+      }
     }
   }
-  const ltp = Number(payload?.ltp || quote?.ltp);
+  const ltp = Number.isFinite(suppliedLtp) && suppliedLtp > 0 ? suppliedLtp : Number(quote?.ltp);
   if (!Number.isFinite(ltp) || ltp <= 0) {
     throw new Error('Live price unavailable for this instrument. Provide LTP / reference price to place the order.');
   }

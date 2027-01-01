@@ -264,7 +264,7 @@ export async function fetchMarketInstruments(q?: string): Promise<MarketInstrume
   const res = await getJson<{ instruments?: MarketInstrument[] }>(
     '/market/instruments',
     { q, limit: 500 },
-    9000,
+    25000,
   );
   if (!res.ok || !Array.isArray(res.data.instruments)) return null;
   return res.data.instruments.filter((i) => i && i.symbol);
@@ -279,7 +279,7 @@ export async function fetchLiveQuotes(
   const res = await getJson<{ quotes?: Record<string, LiveQuote>; unfetched?: string[]; ts?: string }>(
     '/market/live/quotes',
     { symbols: list.join(',') },
-    9000,
+    25000,
   );
   if (!res.ok) return null;
   const quotes = res.data.quotes || {};

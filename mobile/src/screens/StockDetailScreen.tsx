@@ -16,16 +16,16 @@ import Text from '../components/AppText';
 
 const StockDetailScreen = ({ navigation, route }: any) => {
   const params = route?.params || {};
-  const symbol = params.symbol || 'HEROMOTOCO';
-  const exchange = params.exchange || '25-Feb-27 5450 CE • BSE FO';
+  const symbol = params.symbol || 'RELIANCE';
+  const exchange = params.exchange || 'NSE • EQ';
   const { getQuote } = useMarketData();
   const quote = getQuote(symbol);
   const live = !!(quote && quote.ltp > 0);
 
-  const price = live ? `₹${formatNumber(quote!.ltp)}` : params.price || '₹298.10';
+  const price = live ? `₹${formatNumber(quote!.ltp)}` : params.price || '—';
   const change = live
     ? `${formatSigned(quote!.change)} (${formatSignedPct(quote!.change_pct)})`
-    : params.change || '-6.15 (-2.02%)';
+    : params.change || 'Live price unavailable';
   const up = live ? quote!.change >= 0 : params.up !== undefined ? params.up : false;
   const livePriceParam = live ? quote!.ltp : params.price;
 
@@ -60,10 +60,10 @@ const StockDetailScreen = ({ navigation, route }: any) => {
 
         {/* OHLC card */}
         <View style={styles.statsGrid}>
-          <StatItem label="Open" value={live ? formatNumber(quote!.open) : '0.00'} />
-          <StatItem label="High" value={live ? formatNumber(quote!.high) : '0.00'} />
-          <StatItem label="Low" value={live ? formatNumber(quote!.low) : '0.00'} />
-          <StatItem label="Prev. Close" value={live ? formatNumber(quote!.close) : '304.25'} />
+          <StatItem label="Open" value={live ? formatNumber(quote!.open) : '—'} />
+          <StatItem label="High" value={live ? formatNumber(quote!.high) : '—'} />
+          <StatItem label="Low" value={live ? formatNumber(quote!.low) : '—'} />
+          <StatItem label="Prev. Close" value={live ? formatNumber(quote!.close) : '—'} />
         </View>
 
         {/* Market depth */}

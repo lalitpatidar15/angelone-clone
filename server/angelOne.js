@@ -716,10 +716,14 @@ async function fetchQuotesByTokens(exchange, tokens) {
   const unique = [...new Set(tokens.map(String))];
   for (let i = 0; i < unique.length; i += QUOTE_BATCH_SIZE) {
     const chunk = unique.slice(i, i + QUOTE_BATCH_SIZE);
-    const data = await callSmart(ROUTES.MARKET_QUOTE, {
-      mode: 'FULL',
-      exchangeTokens: { [exchange]: chunk },
-    });
+    const data = await callSmart(
+      ROUTES.MARKET_QUOTE,
+      {
+        mode: 'FULL',
+        exchangeTokens: { [exchange]: chunk },
+      },
+      { timeout: 8000 },
+    );
     for (const item of data?.fetched || []) {
       out.set(String(item.symbolToken), normalizeQuote(item, null));
     }
@@ -760,10 +764,14 @@ export async function getLiveQuotes(symbols) {
   for (const [exchange, list] of byExchange) {
     for (let i = 0; i < list.length; i += QUOTE_BATCH_SIZE) {
       const chunk = list.slice(i, i + QUOTE_BATCH_SIZE);
-      const data = await callSmart(ROUTES.MARKET_QUOTE, {
-        mode: 'FULL',
-        exchangeTokens: { [exchange]: chunk.map((x) => x.token) },
-      });
+      const data = await callSmart(
+        ROUTES.MARKET_QUOTE,
+        {
+          mode: 'FULL',
+          exchangeTokens: { [exchange]: chunk.map((x) => x.token) },
+        },
+        { timeout: 8000 },
+      );
       const byToken = new Map(
         (data?.fetched || []).map((item) => [String(item.symbolToken), item]),
       );

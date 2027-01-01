@@ -1164,6 +1164,26 @@ const OrderEntryScreen = ({ navigation, route }: any) => {
   const side = params.side || 'BUY';
   const symbol = params.symbol || 'RELIANCE';
   const exchange = params.exchange || 'NSE • EQ';
+  const exUpper = String(exchange).toUpperCase();
+  const orderExchange = exUpper.includes('MCX')
+    ? 'MCX'
+    : exUpper.includes('BFO')
+    ? 'BFO'
+    : exUpper.includes('BSE')
+    ? 'BSE'
+    : exUpper.includes('NFO')
+    ? 'NFO'
+    : exUpper.includes('CDS') || exUpper.includes('CURRENCY')
+    ? 'CDS'
+    : 'NSE';
+  const orderSegment =
+    orderExchange === 'MCX'
+      ? 'COMMODITY'
+      : orderExchange === 'NFO' || orderExchange === 'BFO'
+      ? 'FO'
+      : orderExchange === 'CDS'
+      ? 'CDS'
+      : 'EQ';
   const { instruments, getQuote } = useMarketData();
   const { token } = useSession();
   const { data: funds, loading: fundsLoading, error: fundsError } = useAccountData(fetchFunds, []);
@@ -1175,9 +1195,9 @@ const OrderEntryScreen = ({ navigation, route }: any) => {
   const instrument = instruments.find(
     i => !!i.id && (canonicalSymbol(i.symbol) === canon || i.symbol === symbol),
   );
-  const tradable = !!instrument?.id;
+  const tradable = !!canon;
 
-  const [product, setProduct] = useState('Delivery');
+  const [product, setProduct] = useState(orderExchange === 'MCX' ? 'Intraday' : 'Delivery');
   const [orderType, setOrderType] = useState('Market');
   const [qty, setQty] = useState('1');
   const [price, setPrice] = useState(routePrice ? routePrice.toFixed(2) : '');
@@ -1203,11 +1223,8 @@ const OrderEntryScreen = ({ navigation, route }: any) => {
       Alert.alert('Sign in required', 'Sign in with your Client ID to place orders.');
       return;
     }
-    if (!tradable || !instrument) {
-      Alert.alert(
-        'Not tradable',
-        'This contract is not in the tradable instrument list on the server, so an order cannot be placed for it.',
-      );
+    if (!tradable) {
+      Alert.alert('Not tradable', 'No symbol was provided for this order.');
       return;
     }
     if (!execPrice || execPrice <= 0) {
@@ -1215,14 +1232,20 @@ const OrderEntryScreen = ({ navigation, route }: any) => {
       return;
     }
     setSubmitting(true);
-    const res = await placeOrderRequest(token, {
-      instrument_id: instrument.id as string,
+    const payload: any = {
       side,
       type: orderType === 'Market' ? 'MARKET' : 'LIMIT',
       product: product === 'Intraday' ? 'INTRADAY' : 'DELIVERY',
       qty: qtyNum,
       price: orderType === 'Market' ? undefined : execPrice,
-    });
+      symbol: String(symbol).toUpperCase(),
+      exchange: orderExchange,
+      segment: orderSegment,
+      ltp: execPrice,
+      name: params.name || symbol,
+    };
+    if (instrument?.id) payload.instrument_id = instrument.id;
+    const res = await placeOrderRequest(token, payload);
     setSubmitting(false);
     if (!res.ok) {
       Alert.alert('Order not placed', res.error || 'The server rejected the order.');

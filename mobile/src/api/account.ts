@@ -126,10 +126,15 @@ export interface WatchlistItem {
 }
 
 export interface PlaceOrderPayload {
-  instrument_id: string;
+  instrument_id?: string;
+  symbol?: string;
+  name?: string;
+  exchange?: string;
+  segment?: string;
+  ltp?: number;
   side: 'BUY' | 'SELL';
-  type: 'MARKET' | 'LIMIT';
-  product: 'DELIVERY' | 'INTRADAY';
+  type: 'MARKET' | 'LIMIT' | 'SL' | 'SL-M';
+  product: 'DELIVERY' | 'INTRADAY' | 'MIS' | 'NRML' | 'CNC' | 'CO' | 'BO' | 'MTF';
   qty: number;
   price?: number;
 }
