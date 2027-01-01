@@ -281,6 +281,14 @@ app.get('/api/market/indices', auth, async (req, res) => {
 app.get('/api/market/live/status', async (req, res) => {
   let st = null;
   try {
+    // This route is registered before the /api DB middleware so it can never
+    // fail on DB issues; still try to load admin-saved SmartAPI credentials.
+    try {
+      const db = await ready();
+      await loadAngelConfig(db, { force: true });
+    } catch {
+      // ignore - falls back to env/runtime config
+    }
     st = await getAngelStatus();
   } catch (e) {
     st = { source: 'angel_one', configured: false, connected: false, message: e.message };
@@ -311,7 +319,7 @@ app.get('/api/market/live/quotes', async (req, res) => {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-    .slice(0, 150);
+    .slice(0, 400);
   if (!symbols.length) return res.status(400).json({ error: 'symbols query param is required (comma separated)' });
   try {
     const { quotes, unfetched } = await getLiveQuotes(symbols);
@@ -407,12 +415,42 @@ app.get('/api/market/live/option-chain', async (req, res) => {
 app.get('/api/market/live/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) return res.status(400).json({ error: 'q is required' });
+  const exchange = String(req.query.exchange || 'NSE').toUpperCase();
   try {
-    const results = await searchAngelScrip(q, req.query.exchange || 'NSE');
+    const results = await searchAngelScrip(q, exchange);
     return res.json({ source: 'angel_one', readOnly: true, results });
   } catch (e) {
+    // Commodity / currency exchanges are not covered by Yahoo's equity search:
+    // use the live public commodity feed for MCX symbol suggestions.
+    if (exchange === 'MCX') {
+      try {
+        const data = await getCommodities();
+        const keyMap = {
+          crude: 'CRUDEOIL',
+          gold: 'GOLD',
+          silver: 'SILVER',
+          natgas: 'NATURALGAS',
+          copper: 'COPPER',
+        };
+        const needle = q.toLowerCase();
+        const results = (data?.commodities || [])
+          .filter((c) => `${c.name} ${c.symbol} ${keyMap[c.key] || ''}`.toLowerCase().includes(needle))
+          .map((c) => ({
+            symbol: keyMap[c.key] || c.symbol,
+            tradingSymbol: keyMap[c.key] || c.symbol,
+            token: c.symbol,
+            exchange: 'MCX',
+            name: `${c.name} (${c.exchange})`,
+            instrumentType: 'FUTCOM',
+            lotSize: 1,
+          }));
+        return res.json({ source: 'yahoo_finance', readOnly: true, results, fallbackReason: e.message });
+      } catch {
+        // fall through to Yahoo error below
+      }
+    }
     try {
-      const results = await searchYahooScrips(q, req.query.exchange || 'NSE');
+      const results = await searchYahooScrips(q, exchange);
       return res.json({ source: 'yahoo_finance', readOnly: true, results, fallbackReason: e.message });
     } catch (e2) {
       return res.status(502).json({ source: 'yahoo_finance', error: e2.message || e.message || 'Search unavailable', results: [] });
@@ -569,7 +607,7 @@ app.get('/api/market/instruments', async (req, res) => {
   // Public read-only route used by the mobile app (symbols + live prices).
   try {
     const q = String(req.query.q || '').trim();
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 200);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 300, 1), 500);
     const col = req.db.collection('instruments');
     // Refresh stored prices from live market data (throttled by TTL).
     await withLivePrices(req.db);
@@ -963,23 +1001,97 @@ app.get('/api/orders', auth, async (req, res) => {
  * funds, SELL credits them; DELIVERY updates holdings, INTRADAY updates
  * positions; every fill writes a trade and a ledger entry.
  */
+/**
+ * Resolve (or create) the instrument row used by an order.
+ * Admin orders may target ANY segment (NSE/BSE equities, NSE F&O, currency,
+ * MCX commodities): they can pass an existing `instrument_id` or a
+ * `symbol` + `exchange` + `segment` (plus optional ltp/name).
+ */
+async function resolveOrderInstrument(db, payload) {
+  const col = db.collection('instruments');
+  const instrument_id = payload?.instrument_id ? String(payload.instrument_id).trim() : '';
+  if (instrument_id) {
+    const existing = await getInstrument(db, instrument_id);
+    if (!existing) throw new Error('Instrument not found');
+    return existing;
+  }
+  const symbol = String(payload?.symbol || '').trim().toUpperCase();
+  if (!symbol) throw new Error('instrument_id or symbol is required');
+  const exchange = String(payload?.exchange || 'NSE').trim().toUpperCase();
+  const exact = await col.findOne({ symbol, exchange }, NO_ID);
+  if (exact) return exact;
+  const anyExchange = payload?.exchange ? null : await col.findOne({ symbol }, NO_ID);
+  if (anyExchange) return anyExchange;
+
+  // New / non-equity symbol: try a live quote for reference price first.
+  let quote = null;
+  try {
+    quote = await getLiveQuote(symbol);
+  } catch {
+    try {
+      quote = await fetchYahooQuote(symbol);
+    } catch {
+      quote = null;
+    }
+  }
+  const ltp = Number(payload?.ltp || quote?.ltp);
+  if (!Number.isFinite(ltp) || ltp <= 0) {
+    throw new Error('Live price unavailable for this instrument. Provide LTP / reference price to place the order.');
+  }
+  const now = new Date().toISOString();
+  const doc = {
+    id: uuid(),
+    symbol,
+    name: payload?.name || quote?.name || symbol,
+    exchange,
+    segment: String(payload?.segment || 'EQ').toUpperCase(),
+    ltp,
+    open: Number(quote?.open ?? ltp),
+    high: Number(quote?.high ?? ltp),
+    low: Number(quote?.low ?? ltp),
+    close: Number(quote?.close ?? ltp),
+    change_pct: Number(quote?.change_pct ?? 0),
+    volume: Number(quote?.volume ?? 0),
+    lot_size: Number(payload?.lot_size || 1),
+    source: quote?.source || 'admin',
+    updated_at: now,
+    created_at: now,
+  };
+  await col.insertOne(doc);
+  return doc;
+}
+
 async function placeOrderForUser(db, userId, payload) {
-  const { instrument_id, side, type, product, qty, price } = payload || {};
+  const { side, type, product, qty, price } = payload || {};
   const sideU = String(side || '').toUpperCase();
   const typeU = String(type || '').toUpperCase();
   const productU = String(product || '').toUpperCase();
   const quantity = Number(qty);
-  if (!instrument_id || !['BUY', 'SELL'].includes(sideU)) throw new Error('Invalid side');
-  if (!['MARKET', 'LIMIT'].includes(typeU)) throw new Error('Invalid type');
-  if (!['INTRADAY', 'DELIVERY'].includes(productU)) throw new Error('Invalid product');
+  if (!['BUY', 'SELL'].includes(sideU)) throw new Error('Invalid side');
+  if (!['MARKET', 'LIMIT', 'SL', 'SL-M'].includes(typeU)) throw new Error('Invalid type');
+  const PRODUCT_MODES = {
+    INTRADAY: 'INTRADAY',
+    MIS: 'INTRADAY',
+    CO: 'INTRADAY',
+    BO: 'INTRADAY',
+    DELIVERY: 'DELIVERY',
+    CNC: 'DELIVERY',
+    MTF: 'DELIVERY',
+    NRML: 'DELIVERY',
+    // Legacy admin form values: treat as intraday if sent as product.
+    'SL-M': 'INTRADAY',
+    'SL-L': 'INTRADAY',
+  };
+  if (!PRODUCT_MODES[productU]) throw new Error('Invalid product');
+  const productMode = PRODUCT_MODES[productU];
   if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Invalid qty');
 
-  const instrument = await getInstrument(db, instrument_id);
-  if (!instrument) throw new Error('Instrument not found');
+  const instrument = await resolveOrderInstrument(db, payload);
   const user = await db.collection('users').findOne({ id: userId }, NO_ID);
   if (!user || user.status !== 'active') throw new Error('User not active');
 
-  const execPrice = typeU === 'MARKET' ? instrument.ltp : Number(price);
+  const isMarket = typeU === 'MARKET' || typeU === 'SL-M';
+  const execPrice = isMarket ? Number(instrument.ltp) : Number(price);
   if (!execPrice || execPrice <= 0) throw new Error('Invalid price');
   const value = execPrice * quantity;
 
@@ -997,11 +1109,11 @@ async function placeOrderForUser(db, userId, payload) {
       { $inc: { funds_available: -value, funds_used: value } },
     );
     if (r.modifiedCount === 0) throw new Error('Insufficient funds');
-  } else if (productU === 'DELIVERY') {
-    const holding = await holdings.findOne({ user_id: userId, instrument_id });
+  } else if (productMode === 'DELIVERY') {
+    const holding = await holdings.findOne({ user_id: userId, instrument_id: instrument.id });
     if (!holding || holding.qty < quantity) throw new Error('Insufficient holdings to sell');
   } else {
-    const pos = await positions.findOne({ user_id: userId, instrument_id, product: 'INTRADAY', status: 'OPEN', side: 'LONG' });
+    const pos = await positions.findOne({ user_id: userId, instrument_id: instrument.id, product: 'INTRADAY', status: 'OPEN', side: 'LONG' });
     if (!pos || pos.qty < quantity) throw new Error('No open intraday position to sell');
   }
 
@@ -1011,7 +1123,7 @@ async function placeOrderForUser(db, userId, payload) {
   await orders.insertOne({
     id: orderId,
     user_id: userId,
-    instrument_id,
+    instrument_id: instrument.id,
     side: sideU,
     type: typeU,
     product: productU,
@@ -1029,7 +1141,7 @@ async function placeOrderForUser(db, userId, payload) {
     id: uuid(),
     order_id: orderId,
     user_id: userId,
-    instrument_id,
+    instrument_id: instrument.id,
     side: sideU,
     product: productU,
     qty: quantity,
@@ -1037,8 +1149,8 @@ async function placeOrderForUser(db, userId, payload) {
     created_at: now,
   });
 
-  if (productU === 'DELIVERY') {
-    const holding = await holdings.findOne({ user_id: userId, instrument_id });
+  if (productMode === 'DELIVERY') {
+    const holding = await holdings.findOne({ user_id: userId, instrument_id: instrument.id });
     if (sideU === 'BUY') {
       if (holding) {
         const newQty = holding.qty + quantity;
@@ -1048,7 +1160,7 @@ async function placeOrderForUser(db, userId, payload) {
         await holdings.insertOne({
           id: uuid(),
           user_id: userId,
-          instrument_id,
+          instrument_id: instrument.id,
           qty: quantity,
           avg_price: execPrice,
           created_at: now,
@@ -1079,7 +1191,7 @@ async function placeOrderForUser(db, userId, payload) {
     }
   } else {
     // INTRADAY
-    const pos = await positions.findOne({ user_id: userId, instrument_id, product: 'INTRADAY', status: 'OPEN' });
+    const pos = await positions.findOne({ user_id: userId, instrument_id: instrument.id, product: 'INTRADAY', status: 'OPEN' });
     if (sideU === 'BUY') {
       if (pos && pos.side === 'LONG') {
         const newQty = pos.qty + quantity;
@@ -1104,7 +1216,7 @@ async function placeOrderForUser(db, userId, payload) {
           await positions.insertOne({
             id: uuid(),
             user_id: userId,
-            instrument_id,
+            instrument_id: instrument.id,
             product: 'INTRADAY',
             qty: leftover,
             avg_price: execPrice,
@@ -1119,7 +1231,7 @@ async function placeOrderForUser(db, userId, payload) {
         await positions.insertOne({
           id: uuid(),
           user_id: userId,
-          instrument_id,
+          instrument_id: instrument.id,
           product: 'INTRADAY',
           qty: quantity,
           avg_price: execPrice,
@@ -1166,7 +1278,7 @@ async function placeOrderForUser(db, userId, payload) {
           await positions.insertOne({
             id: uuid(),
             user_id: userId,
-            instrument_id,
+            instrument_id: instrument.id,
             product: 'INTRADAY',
             qty: leftover,
             avg_price: execPrice,
@@ -1185,7 +1297,7 @@ async function placeOrderForUser(db, userId, payload) {
         await positions.insertOne({
           id: uuid(),
           user_id: userId,
-          instrument_id,
+          instrument_id: instrument.id,
           product: 'INTRADAY',
           qty: quantity,
           avg_price: execPrice,
@@ -1458,10 +1570,18 @@ app.patch('/api/admin/instruments/:id/ltp', auth, adminOnly, async (req, res) =>
 });
 
 app.post('/api/admin/orders/place', auth, adminOnly, async (req, res) => {
-  const { user_id } = req.body || {};
-  if (!user_id) return res.status(400).json({ error: 'user_id required' });
+  const { user_id, client_id } = req.body || {};
+  if (!user_id && !client_id) return res.status(400).json({ error: 'user_id or client_id required' });
   try {
-    const order = await placeOrderForUser(req.db, user_id, req.body || {});
+    let targetId = user_id;
+    if (!targetId) {
+      const u = await req.db
+        .collection('users')
+        .findOne({ client_id: String(client_id).trim().toUpperCase() }, NO_ID);
+      if (!u) return res.status(404).json({ error: 'User not found for Client ID' });
+      targetId = u.id;
+    }
+    const order = await placeOrderForUser(req.db, targetId, req.body || {});
     res.json({ ok: true, order });
   } catch (e) {
     res.status(400).json({ error: e.message || 'Order failed' });

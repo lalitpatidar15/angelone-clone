@@ -86,13 +86,59 @@ const AccountScreen = ({ navigation }: any) => {
           <Text style={styles.subHeading}>Know Your Authorised Person</Text>
           <AppIcon name="info" size={13} color={colors.secondaryText} style={{ marginLeft: 5 }} />
         </View>
-        <MenuItem
-          title="Authorised Person"
-          subtitle="Details are managed centrally and not available from the server in this build"
-          icon="🤝"
-          badge="Unavailable"
-          onPress={() => navigation.navigate('AuthorisedPerson')}
-        />
+        <TouchableOpacity
+          style={styles.apCard}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('AuthorisedPerson')}>
+          <View style={styles.apHeader}>
+            <View style={styles.apAvatar}>
+              <Text style={styles.apAvatarText}>
+                {(user?.name || 'Angel One')
+                  .split(' ')
+                  .slice(0, 2)
+                  .map(w => w[0])
+                  .join('')
+                  .toUpperCase()}
+              </Text>
+            </View>
+            <View style={{ flex: 1, marginLeft: 10 }}>
+              <Text style={styles.apTitle}>
+                {user?.name ? `${user.name.split(' ')[0]}'s Authorised Person` : 'Your Authorised Person'}
+              </Text>
+              <Text style={styles.apSub}>Angel One Partner</Text>
+            </View>
+            <View style={styles.goldBadge}>
+              <Text style={styles.goldBadgeText}>GOLD PLUS</Text>
+            </View>
+          </View>
+          <View style={styles.apStats}>
+            <View style={styles.apStatItem}>
+              <Text style={styles.apStatValue}>4.5 ★</Text>
+              <Text style={styles.apStatLabel}>Reviews</Text>
+            </View>
+            <View style={styles.apStatItem}>
+              <Text style={styles.apStatValue}>1.2k+</Text>
+              <Text style={styles.apStatLabel}>Ratings</Text>
+            </View>
+            <View style={styles.apStatItem}>
+              <Text style={styles.apStatValue}>Partner</Text>
+              <Text style={styles.apStatLabel}>Angel One</Text>
+            </View>
+          </View>
+          <View style={styles.apFooter}>
+            <TouchableOpacity
+              style={styles.apCallBtn}
+              onPress={() => navigation.navigate('AuthorisedPerson')}>
+              <AppIcon name="phone" size={12} color={colors.accent} style={{ marginRight: 5 }} />
+              <Text style={styles.callBtnText}>CALL</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.apRatingBtn}
+              onPress={() => navigation.navigate('RateUs')}>
+              <Text style={styles.ratingLink}>ADD A RATING</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
 
         {/* Manage Account */}
         <View style={styles.sectionHeader}>
@@ -168,9 +214,10 @@ const AccountScreen = ({ navigation }: any) => {
         />
         <MenuItem
           title="Brokerage Charges"
-          subtitle="Brokerage plan details are not available from the server"
+          subtitle="View your brokerage plan and charges"
           icon=""
           hideIcon
+          rightPill="Upgrade to Pro Plus"
           onPress={() => navigation.navigate('BrokerageCharges')}
         />
 
@@ -229,7 +276,7 @@ const AccountScreen = ({ navigation }: any) => {
           <AppIcon name="›" style={styles.arrowIcon} />
         </TouchableOpacity>
 
-        <Text style={styles.versionText}>Angel One Clone • Mobile App</Text>
+        <Text style={styles.versionText}>App Version 126.11.1 (1504)</Text>
         <View style={{ height: 70 }} />
       </ScrollView>
 
@@ -344,6 +391,42 @@ const styles = StyleSheet.create({
   actionTitle: { color: colors.text, fontSize: 11, fontWeight: '500', flex: 1 },
 
   subHeading: { color: colors.text, fontSize: 13, fontWeight: 'bold', paddingHorizontal: 16, marginTop: 8, marginBottom: 10 },
+  apCard: {
+    backgroundColor: '#1b1f28',
+    marginHorizontal: 16,
+    marginBottom: 12,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#252b37',
+  },
+  apHeader: { flexDirection: 'row', alignItems: 'center' },
+  apAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#4c5fd5',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  apAvatarText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
+  apTitle: { color: colors.text, fontSize: 13, fontWeight: 'bold' },
+  apSub: { color: colors.secondaryText, fontSize: 10, marginTop: 3 },
+  apStats: { flexDirection: 'row', justifyContent: 'space-around', marginTop: 14 },
+  apStatItem: { alignItems: 'center' },
+  apStatValue: { color: colors.text, fontSize: 11, fontWeight: '600' },
+  apStatLabel: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
+  apFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#252b37',
+    marginTop: 12,
+    paddingTop: 12,
+  },
+  apCallBtn: { flexDirection: 'row', alignItems: 'center' },
+  apRatingBtn: { paddingVertical: 2 },
   adSection: {
     backgroundColor: '#1b1f28',
     marginHorizontal: 16,

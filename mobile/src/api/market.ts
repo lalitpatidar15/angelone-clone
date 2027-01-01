@@ -263,7 +263,7 @@ export function fetchLiveStatus(): Promise<ApiResult<LiveStatus>> {
 export async function fetchMarketInstruments(q?: string): Promise<MarketInstrument[] | null> {
   const res = await getJson<{ instruments?: MarketInstrument[] }>(
     '/market/instruments',
-    { q, limit: 100 },
+    { q, limit: 500 },
     9000,
   );
   if (!res.ok || !Array.isArray(res.data.instruments)) return null;

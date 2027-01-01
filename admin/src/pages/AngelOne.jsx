@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
+  Search,
 } from 'lucide-react';
 import api from '../lib/api';
 
@@ -25,6 +26,44 @@ const EMPTY_FORM = {
   mac: '00:00:00:00:00:00',
 };
 
+const EMPTY_ORDER = {
+  userId: '',
+  segment: 'NSE_EQ',
+  exchange: 'NSE',
+  symbol: '',
+  name: '',
+  instrument_id: '',
+  ltp: '',
+  side: '',
+  type: '',
+  product: '',
+  qty: '',
+  price: '',
+};
+
+const SEGMENTS = [
+  { value: 'NSE_EQ', label: 'NSE Equity', exchange: 'NSE', segment: 'EQ' },
+  { value: 'BSE_EQ', label: 'BSE Equity', exchange: 'BSE', segment: 'EQ' },
+  { value: 'NFO_FO', label: 'NSE F&O (Futures / Options)', exchange: 'NFO', segment: 'FO' },
+  { value: 'CDS', label: 'NSE Currency Derivatives', exchange: 'CDS', segment: 'CDS' },
+  { value: 'MCX', label: 'MCX Commodity', exchange: 'MCX', segment: 'COMMODITY' },
+  { value: 'BFO', label: 'BSE F&O', exchange: 'BFO', segment: 'FO' },
+  { value: 'BCD', label: 'BSE Currency Derivatives', exchange: 'BCD', segment: 'CDS' },
+];
+
+const PRODUCTS = [
+  { value: 'INTRADAY', label: 'INTRADAY (Intraday equity)' },
+  { value: 'MIS', label: 'MIS (Margin Intraday)' },
+  { value: 'DELIVERY', label: 'DELIVERY (Equity delivery)' },
+  { value: 'CNC', label: 'CNC (Cash & Carry)' },
+  { value: 'NRML', label: 'NRML (Normal / Carry forward)' },
+  { value: 'CO', label: 'CO (Cover Order)' },
+  { value: 'BO', label: 'BO (Bracket Order)' },
+  { value: 'MTF', label: 'MTF (Margin Trading Facility)' },
+];
+
+const ORDER_TYPES = ['MARKET', 'LIMIT', 'SL', 'SL-M'];
+
 const SECRET_FIELDS = ['apiKey', 'password', 'totpSecret', 'jwtToken', 'refreshToken'];
 
 const HARDCODED_API_KEY = 'SMgJpWWh';
@@ -33,15 +72,12 @@ export default function AngelOne() {
   const [status, setStatus] = useState(null);
   const [feed, setFeed] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
-  const [orderForm, setOrderForm] = useState({
-    user_id: '',
-    instrument_id: '',
-    side: '',
-    type: '',
-    product: '',
-    qty: '',
-    price: '',
-  });
+  const [orderForm, setOrderForm] = useState(EMPTY_ORDER);
+  const [instruments, setInstruments] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -74,6 +110,15 @@ export default function AngelOne() {
     }
   };
 
+  const loadInstruments = async () => {
+    try {
+      const res = await api.get('/admin/instruments');
+      setInstruments(Array.isArray(res.data?.instruments) ? res.data.instruments : []);
+    } catch {
+      setInstruments([]);
+    }
+  };
+
   const load = async () => {
     setLoading(true);
     setNotice(null);
@@ -93,7 +138,76 @@ export default function AngelOne() {
 
   useEffect(() => {
     load();
+    loadInstruments();
   }, []);
+
+  const segmentDef = SEGMENTS.find((s) => s.value === orderForm.segment) || SEGMENTS[0];
+
+  const runInstrumentSearch = async (e) => {
+    if (e) e.preventDefault();
+    const q = searchQuery.trim();
+    setSearchError(null);
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    setSearching(true);
+    try {
+      const res = await api.get('/market/live/search', {
+        params: { q, exchange: segmentDef.exchange },
+      });
+      const live = Array.isArray(res.data?.results) ? res.data.results : [];
+      const needle = q.toLowerCase();
+      const local = instruments
+        .filter(
+          (i) =>
+            (!i.exchange || i.exchange.toUpperCase() === segmentDef.exchange) &&
+            `${i.symbol} ${i.name}`.toLowerCase().includes(needle),
+        )
+        .map((i) => ({
+          symbol: i.symbol,
+          tradingSymbol: i.symbol,
+          exchange: i.exchange,
+          name: i.name,
+          instrumentType: i.segment,
+          lotSize: i.lot_size,
+          ltp: i.ltp,
+          id: i.id,
+        }));
+      const seen = new Set();
+      const merged = [...local, ...live].filter((r) => {
+        const key = `${r.symbol}|${r.exchange}`;
+        if (!r.symbol || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      setSearchResults(merged.slice(0, 20));
+      if (!merged.length) setSearchError('No instruments found. You can still enter the symbol manually below.');
+    } catch (err) {
+      const needle = q.toLowerCase();
+      const local = instruments
+        .filter((i) => `${i.symbol} ${i.name}`.toLowerCase().includes(needle))
+        .slice(0, 20);
+      setSearchResults(local);
+      setSearchError(
+        local.length
+          ? null
+          : err?.response?.data?.error || 'Search failed. Enter the symbol manually below.',
+      );
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const selectInstrument = (r) => {
+    setOrderForm((prev) => ({
+      ...prev,
+      instrument_id: r.id || '',
+      symbol: String(r.symbol || '').toUpperCase(),
+      name: r.name || '',
+      ltp: r.ltp ? String(r.ltp) : prev.ltp,
+    }));
+  };
 
   const setField = (key) => (e) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
 
@@ -177,24 +291,42 @@ export default function AngelOne() {
   };
 
   const placeOrder = async () => {
-    const { user_id, instrument_id, side, type, product, qty, price } = orderForm || {};
-    if (!user_id || !instrument_id || !side || !type || !product) {
-      setNotice({ type: 'err', text: 'All fields required except price.' });
+    const { userId, symbol, instrument_id, side, type, product, qty, price, ltp, name } = orderForm || {};
+    if (!userId || !symbol || !side || !type || !product) {
+      setNotice({ type: 'err', text: 'User, instrument, side, order type and product are required.' });
       return;
     }
+    if ((type === 'LIMIT' || type === 'SL') && !price) {
+      setNotice({ type: 'err', text: 'Price is required for LIMIT / SL orders.' });
+      return;
+    }
+    const userText = userId.trim();
+    const isClientId = /^[A-Za-z]\d{5,}$/.test(userText);
     setSaving(true);
     try {
-      const res = await api.post('/admin/orders/place', {
-        user_id,
-        instrument_id,
+      const body = {
+        user_id: isClientId ? undefined : userText,
+        client_id: isClientId ? userText.toUpperCase() : undefined,
+        instrument_id: instrument_id || undefined,
+        symbol: symbol.trim().toUpperCase(),
+        exchange: segmentDef.exchange,
+        segment: segmentDef.segment,
+        name: name || undefined,
+        ltp: ltp ? Number(ltp) : undefined,
         side: String(side).toUpperCase(),
         type: String(type).toUpperCase(),
         product: String(product).toUpperCase(),
         qty: Number(qty),
-        price: price ? Number(price) : null,
+        price: price ? Number(price) : undefined,
+      };
+      const res = await api.post('/admin/orders/place', body);
+      const o = res.data?.order;
+      setNotice({
+        type: 'ok',
+        text: `Order placed: ${o?.side || ''} ${o?.qty || qty} ${o?.symbol || symbol} (${o?.exchange || segmentDef.exchange}) ${o?.product || product} @ ₹${o?.avg_price ?? price ?? o?.price ?? 'mkt'}`,
       });
-      setNotice({ type: 'ok', text: 'Order placed successfully: ' + (res.data.ok ? 'OK' : res.data.error) });
       loadFeed();
+      loadInstruments();
     } catch (err) {
       setNotice({
         type: 'err',
@@ -310,37 +442,129 @@ export default function AngelOne() {
       <div className="card section-gap">
         <div className="card-header">
           <h3 className="card-title">Place Order (Admin Control)</h3>
-          <span className="pill pill-red">Admin only - places order on behalf of user</span>
+          <span className="pill pill-red">All segments: Equity, F&amp;O, Currency, Commodity</span>
         </div>
         <form className="card-body" onSubmit={(e) => { e.preventDefault(); placeOrder(); }}>
           <div className="form-grid">
             <div className="field">
-              <label>User ID *</label>
+              <label>User ID / Client ID *</label>
               <input
                 className="input"
-                value={orderForm?.user_id || ''}
-                onChange={(e) => setOrderForm({ ...orderForm, user_id: e.target.value })}
-                placeholder="e.g. R123456"
+                value={orderForm.userId}
+                onChange={(e) => setOrderForm({ ...orderForm, userId: e.target.value })}
+                placeholder="e.g. R123456 or user UUID"
                 autoComplete="off"
                 required
               />
             </div>
             <div className="field">
-              <label>Instrument ID *</label>
+              <label>Segment / Exchange *</label>
+              <select
+                className="input"
+                value={orderForm.segment}
+                onChange={(e) => {
+                  const def = SEGMENTS.find((s) => s.value === e.target.value) || SEGMENTS[0];
+                  setOrderForm({
+                    ...orderForm,
+                    segment: def.value,
+                    exchange: def.exchange,
+                    instrument_id: '',
+                    symbol: '',
+                    name: '',
+                    ltp: '',
+                  });
+                  setSearchResults([]);
+                  setSearchError(null);
+                }}>
+                {SEGMENTS.map((s) => (
+                  <option key={s.value} value={s.value}>{s.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <label>Search instrument in {segmentDef.label} (live API)</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="input"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      runInstrumentSearch();
+                    }
+                  }}
+                  placeholder="e.g. RELIANCE, NIFTY24FEB25000CE, CRUDEOIL, USDINR"
+                  autoComplete="off"
+                />
+                <button className="btn btn-outline" type="button" onClick={runInstrumentSearch} disabled={searching}>
+                  {searching ? <Loader2 size={15} /> : <Search size={15} />} Search
+                </button>
+              </div>
+              {searchError && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>{searchError}</div>}
+              {searchResults.length > 0 && (
+                <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid #ddd', borderRadius: 6, marginTop: 8 }}>
+                  {searchResults.map((r) => (
+                    <button
+                      key={`${r.symbol}-${r.exchange}`}
+                      type="button"
+                      onClick={() => selectInstrument(r)}
+                      style={{
+                        display: 'flex',
+                        width: '100%',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '8px 10px',
+                        border: 0,
+                        borderBottom: '1px solid #eee',
+                        background: orderForm.symbol === r.symbol ? '#eef2ff' : '#fff',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        fontSize: 12,
+                      }}>
+                      <span><strong>{r.symbol}</strong> · {r.exchange} {r.instrumentType ? `· ${r.instrumentType}` : ''}</span>
+                      <span className="muted">{r.name}{r.ltp ? ` · ₹${r.ltp}` : ''}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="field">
+              <label>Symbol *</label>
               <input
                 className="input"
-                value={orderForm?.instrument_id || ''}
-                onChange={(e) => setOrderForm({ ...orderForm, instrument_id: e.target.value })}
-                placeholder="e.g. NIFTY24MAY18500CE"
+                value={orderForm.symbol}
+                onChange={(e) => setOrderForm({ ...orderForm, symbol: e.target.value.toUpperCase(), instrument_id: '' })}
+                placeholder="e.g. RELIANCE / CRUDEOIL / NIFTY24FEB25000CE"
                 autoComplete="off"
                 required
+              />
+            </div>
+            <div className="field">
+              <label>Exchange / Segment</label>
+              <input
+                className="input"
+                value={`${segmentDef.exchange} / ${segmentDef.segment}`}
+                readOnly
+              />
+            </div>
+            <div className="field">
+              <label>Reference LTP (for new / non-equity symbols)</label>
+              <input
+                className="input"
+                type="number"
+                value={orderForm.ltp}
+                onChange={(e) => setOrderForm({ ...orderForm, ltp: e.target.value })}
+                min="0"
+                step="0.05"
+                placeholder="Fetched automatically when available"
               />
             </div>
             <div className="field">
               <label>Side *</label>
               <select
                 className="input"
-                value={orderForm?.side || ''}
+                value={orderForm.side}
                 onChange={(e) => setOrderForm({ ...orderForm, side: e.target.value })}
                 required>
                 <option value="">-- Select Side --</option>
@@ -349,50 +573,52 @@ export default function AngelOne() {
               </select>
             </div>
             <div className="field">
-              <label>Type *</label>
+              <label>Order Type *</label>
               <select
                 className="input"
-                value={orderForm?.type || ''}
+                value={orderForm.type}
                 onChange={(e) => setOrderForm({ ...orderForm, type: e.target.value })}
                 required>
                 <option value="">-- Select Type --</option>
-                <option value="MARKET">MARKET</option>
-                <option value="LIMIT">LIMIT</option>
+                {ORDER_TYPES.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
               </select>
             </div>
             <div className="field">
               <label>Product *</label>
               <select
                 className="input"
-                value={orderForm?.product || ''}
+                value={orderForm.product}
                 onChange={(e) => setOrderForm({ ...orderForm, product: e.target.value })}
                 required>
                 <option value="">-- Select Product --</option>
-                <option value="INTRADAY">INTRADAY</option>
-                <option value="DELIVERY">DELIVERY</option>
+                {PRODUCTS.map((p) => (
+                  <option key={p.value} value={p.value}>{p.label}</option>
+                ))}
               </select>
             </div>
             <div className="field">
-              <label>Quantity *</label>
+              <label>Quantity / Lots *</label>
               <input
                 className="input"
                 type="number"
-                value={orderForm?.qty || ''}
+                value={orderForm.qty}
                 onChange={(e) => setOrderForm({ ...orderForm, qty: e.target.value })}
                 min="1"
                 required
               />
             </div>
             <div className="field">
-              <label>Price (for LIMIT orders)</label>
+              <label>Price (LIMIT / SL orders)</label>
               <input
                 className="input"
                 type="number"
-                value={orderForm?.price || ''}
+                value={orderForm.price}
                 onChange={(e) => setOrderForm({ ...orderForm, price: e.target.value })}
                 min="0"
                 step="0.05"
-                placeholder="Leave blank for MARKET order"
+                placeholder="Leave blank for MARKET / SL-M orders"
               />
             </div>
           </div>
@@ -402,7 +628,16 @@ export default function AngelOne() {
               {saving ? <Loader2 size={15} /> : <Save size={15} />}
               {saving ? 'Placing...' : 'Place Order'}
             </button>
-            <button className="btn btn-outline" type="button" onClick={() => setOrderForm(EMPTY_FORM)} disabled={saving}>
+            <button
+              className="btn btn-outline"
+              type="button"
+              onClick={() => {
+                setOrderForm(EMPTY_ORDER);
+                setSearchQuery('');
+                setSearchResults([]);
+                setSearchError(null);
+              }}
+              disabled={saving}>
               {saving ? <Loader2 size={15} /> : <RefreshCw size={15} />}
               {saving ? 'Resetting...' : 'Reset'}
             </button>

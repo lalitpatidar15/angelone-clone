@@ -6,14 +6,13 @@ import {
   TextInput,
   StatusBar,
   ScrollView,
-  useWindowDimensions,
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import Svg, { Line as SvgLine, Path as SvgPath, Rect as SvgRect } from 'react-native-svg';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
 import { Pill } from '../components/DetailUI';
+import TradingViewChart, { toTradingViewSymbol } from '../components/TradingViewChart';
 import { useMarketData } from '../store/MarketDataContext';
 import { useSession, useAccountData } from '../store/SessionContext';
 import { fetchFunds, formatRupees, placeOrderRequest } from '../api/account';
@@ -46,10 +45,8 @@ const INDICATORS: { key: string; color: string }[] = [
   { key: 'Stochastic', color: '#aed581' },
   { key: 'Supertrend', color: '#ffd54f' },
 ];
-const CHART_H = 224;
+const CHART_H = 340;
 const CHART_COUNT = 60;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const RANGE_DAYS: Record<string, number> = { '1D': 1, '1W': 7, '1M': 30, '3M': 90, '1Y': 365, ALL: 1825 };
 interface Candle {
   o: number;
   h: number;
@@ -274,11 +271,11 @@ const ChartScreen = ({ navigation, route }: any) => {
     interval: string;
     source: string;
   } | null>(null);
-  const { width: winW } = useWindowDimensions();
 
   // Fetch live / historical candles from the server (Angel One SmartAPI or
-  // Yahoo Finance fallback). Only real server candles are plotted. Retries once
-  // so a cold serverless start does not leave the chart empty.
+  // Yahoo Finance fallback) for the indicator readouts and quote fallback.
+  // The chart itself is rendered by the TradingView widget above. Retries once
+  // so a cold serverless start does not leave the indicators empty.
   useEffect(() => {
     let cancelled = false;
     setLoadingCandles(true);
@@ -336,40 +333,11 @@ const ChartScreen = ({ navigation, route }: any) => {
   const infoHigh = hasLiveQuote && liveQuote!.high ? liveQuote!.high : dayHigh;
   const infoLow = hasLiveQuote && liveQuote!.low ? liveQuote!.low : dayLow;
   const infoPrevClose = hasLiveQuote && liveQuote!.close ? liveQuote!.close : prevClose;
-  const pad = (dayHigh - dayLow) * 0.06 || (dayHigh ? dayHigh * 0.02 : 1);
-  const maxV = hasSeries ? dayHigh + pad : 1;
-  const minV = hasSeries ? dayLow - pad : 0;
-
-  const chartW = Math.max(220, winW - 64);
-  const colW = chartW / Math.max(1, series.length);
-  const yOf = (v: number) => ((maxV - v) / (maxV - minV)) * CHART_H;
-  const xOf = (i: number) => i * colW + colW / 2;
+  const tvSymbol = toTradingViewSymbol(symbol, exchange);
 
   const active = (key: string) => selected.includes(key);
   const toggle = (key: string) =>
     setSelected(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
-
-  const shownSeries = hasSeries ? (chartType === 'Heikin Ashi' ? heikinAshi(series) : series) : [];
-  const bodyW = Math.max(3, colW * 0.62);
-  const linePts = series.map((c, i) => ({ x: xOf(i), y: yOf(c.c) }));
-  const linePath = ptsToPath(linePts);
-  const areaPath = hasSeries
-    ? `${linePath} L ${xOf(series.length - 1).toFixed(2)} ${CHART_H} L ${xOf(0).toFixed(2)} ${CHART_H} Z`
-    : '';
-  const baseline = hasSeries ? yOf(first.o) : CHART_H;
-
-  const overlayLines: { color: string; pts: { x: number; y: number }[] }[] = [];
-  if (!hasSeries) {
-    // no overlays without real candles
-  } else if (active('SMA 20')) overlayLines.push({ color: '#f5c542', pts: toPts(sma(series, 20), xOf, yOf) });
-  if (active('EMA 50')) overlayLines.push({ color: '#ff8a4c', pts: toPts(ema(series, 50), xOf, yOf) });
-  if (active('VWAP')) overlayLines.push({ color: '#b388ff', pts: toPts(vwapSeries(series), xOf, yOf) });
-  if (active('Bollinger')) {
-    const boll = bollinger(series);
-    overlayLines.push({ color: '#4dd0e1', pts: toPts(boll.map(b => (b ? b.upper : null)), xOf, yOf) });
-    overlayLines.push({ color: 'rgba(77,208,225,0.55)', pts: toPts(boll.map(b => (b ? b.mid : null)), xOf, yOf) });
-    overlayLines.push({ color: '#4dd0e1', pts: toPts(boll.map(b => (b ? b.lower : null)), xOf, yOf) });
-  }
 
   const rsiVal = hasSeries && active('RSI 14') ? calcRsi(series) : null;
   const rsiColor = rsiVal === null ? '#f5c542' : rsiVal > 70 ? '#ef5350' : rsiVal < 30 ? '#26a69a' : '#f5c542';
@@ -378,21 +346,6 @@ const ChartScreen = ({ navigation, route }: any) => {
   const stochVal = hasSeries && active('Stochastic') ? calcStochastic(series) : null;
   const stVal = hasSeries && active('Supertrend') ? calcSupertrend(series) : null;
   const hasSubPanel = hasSeries && (active('Volume') || !!rsiVal || !!macdVal || !!stochVal || !!stVal);
-
-  const axisLabels = ['1D', '1W', '1M', '3M', '1Y', 'ALL'].includes(range)
-    ? [0, 0.34, 0.67, 1].map(f => {
-        if (range === '1D') {
-          const mins = 555 + f * 375;
-          const hh = Math.floor(mins / 60);
-          const mm = Math.floor(mins % 60);
-          return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-        }
-        const end = Date.now();
-        const start = end - (RANGE_DAYS[range] || 1) * 86400000;
-        const d = new Date(start + (end - start) * f);
-        return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-      })
-    : [];
 
   return (
     <SafeAreaView style={globalStyles.container}>
@@ -486,202 +439,29 @@ const ChartScreen = ({ navigation, route }: any) => {
           <View style={styles.chartCardHead}>
             <Text style={styles.chartCardType}>{chartType}</Text>
             <Text style={styles.chartCardMeta}>
-              {symbol} · {range} ·{' '}
-              {usingLive
-                ? `Live (${liveData?.source === 'angel_one' ? 'Angel One' : 'Yahoo Finance'})`
-                : loadingCandles
-                ? 'Loading…'
-                : chartError
-                ? 'Unavailable'
-                : '…'}
+              TradingView · {tvSymbol} · {range}
             </Text>
           </View>
 
-          <View style={{ width: chartW, height: CHART_H }}>
-            <Svg width={chartW} height={CHART_H} viewBox={`0 0 ${chartW} ${CHART_H}`}>
-              {[0, 1, 2, 3, 4].map(i => (
-                <SvgLine
-                  key={`g${i}`}
-                  x1={0}
-                  y1={(CHART_H / 4) * i}
-                  x2={chartW}
-                  y2={(CHART_H / 4) * i}
-                  stroke="#262b36"
-                  strokeWidth={1}
-                />
-              ))}
-              <SvgLine
-                x1={0}
-                y1={baseline}
-                x2={chartW}
-                y2={baseline}
-                stroke="#5c6478"
-                strokeWidth={1}
-                strokeDasharray="4 4"
-              />
+          <TradingViewChart
+            symbol={symbol}
+            exchange={exchange}
+            range={range}
+            chartType={chartType}
+            indicators={selected}
+            height={CHART_H}
+          />
 
-              {chartType === 'Line' || chartType === 'Area' || chartType === 'Baseline' ? (
-                <>
-                  {chartType === 'Area' && (
-                    <SvgPath d={areaPath} fill="rgba(79,140,255,0.18)" />
-                  )}
-                  {chartType === 'Baseline' ? (
-                    linePts.slice(1).map((p, i) => {
-                      const a = linePts[i];
-                      const segColor =
-                        a.y <= baseline && p.y <= baseline
-                          ? '#26a69a'
-                          : a.y >= baseline && p.y >= baseline
-                          ? '#ef5350'
-                          : '#9aa4b8';
-                      return (
-                        <SvgLine
-                          key={`b${i}`}
-                          x1={a.x}
-                          y1={a.y}
-                          x2={p.x}
-                          y2={p.y}
-                          stroke={segColor}
-                          strokeWidth={1.8}
-                        />
-                      );
-                    })
-                  ) : (
-                    <SvgPath
-                      d={linePath}
-                      fill="none"
-                      stroke="#4f8cff"
-                      strokeWidth={2}
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                    />
-                  )}
-                </>
-              ) : chartType === 'Bar' ? (
-                shownSeries.map((c, i) => {
-                  const col = c.c >= c.o ? '#26a69a' : '#ef5350';
-                  const x = xOf(i);
-                  return (
-                    <React.Fragment key={`bar${i}`}>
-                      <SvgLine
-                        x1={x}
-                        y1={yOf(c.h)}
-                        x2={x}
-                        y2={yOf(c.l)}
-                        stroke={col}
-                        strokeWidth={1.4}
-                      />
-                      <SvgLine
-                        x1={x - colW * 0.42}
-                        y1={yOf(c.o)}
-                        x2={x}
-                        y2={yOf(c.o)}
-                        stroke={col}
-                        strokeWidth={1.4}
-                      />
-                      <SvgLine
-                        x1={x}
-                        y1={yOf(c.c)}
-                        x2={x + colW * 0.42}
-                        y2={yOf(c.c)}
-                        stroke={col}
-                        strokeWidth={1.4}
-                      />
-                    </React.Fragment>
-                  );
-                })
-              ) : (
-                shownSeries.map((c, i) => {
-                  const isUp = c.c >= c.o;
-                  const col = isUp ? '#26a69a' : '#ef5350';
-                  const yO = yOf(c.o);
-                  const yC = yOf(c.c);
-                  const top = Math.min(yO, yC);
-                  const bh = Math.max(1.5, Math.abs(yC - yO));
-                  const hollow = chartType === 'Hollow' && isUp;
-                  const x = xOf(i);
-                  return (
-                    <React.Fragment key={`c${i}`}>
-                      <SvgLine
-                        x1={x}
-                        y1={yOf(c.h)}
-                        x2={x}
-                        y2={yOf(c.l)}
-                        stroke={col}
-                        strokeWidth={1.2}
-                      />
-                      <SvgRect
-                        x={x - bodyW / 2}
-                        y={top}
-                        width={bodyW}
-                        height={bh}
-                        fill={hollow ? 'none' : col}
-                        stroke={col}
-                        strokeWidth={hollow ? 1.2 : 0}
-                        rx={0.6}
-                      />
-                    </React.Fragment>
-                  );
-                })
-              )}
-
-              {overlayLines.map((ln, idx) => (
-                <SvgPath
-                  key={`o${idx}`}
-                  d={ptsToPath(ln.pts)}
-                  fill="none"
-                  stroke={ln.color}
-                  strokeWidth={1.5}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-              ))}
-            </Svg>
-
-            {loadingCandles && (
-              <View style={styles.chartLoading}>
-                <ActivityIndicator size="small" color="#5e72e4" />
-                <Text style={styles.chartLoadingText}>Loading chart…</Text>
-              </View>
-            )}
-
-            {!hasSeries && !loadingCandles && (
-              <View style={styles.chartLoading}>
-                <Text style={styles.chartLoadingText}>
-                  {chartError || 'Chart data unavailable from server'}
-                </Text>
-                <TouchableOpacity
-                  style={{
-                    marginTop: 8,
-                    borderWidth: 1,
-                    borderColor: colors.accent,
-                    borderRadius: 8,
-                    paddingHorizontal: 14,
-                    paddingVertical: 6,
-                  }}
-                  onPress={() => setRetryKey(k => k + 1)}>
-                  <Text style={{ color: colors.accent, fontSize: 10, fontWeight: '700' }}>
-                    RETRY
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {hasSeries && (
-              <>
-                <Text style={[styles.priceTag, { top: 2 }]}>{fmtPrice(maxV)}</Text>
-                <Text style={[styles.priceTag, { bottom: 2 }]}>{fmtPrice(minV)}</Text>
-              </>
-            )}
-          </View>
-
-          <View style={styles.chartFooter}>
-            {axisLabels.map((a, i) => (
-              <Text key={i} style={styles.chartAxis}>
-                {a}
+          {!hasSeries && !loadingCandles && (
+            <View style={styles.chartDataNote}>
+              <Text style={styles.chartLoadingText}>
+                {chartError || 'Indicator data unavailable'}
               </Text>
-            ))}
-          </View>
+              <TouchableOpacity onPress={() => setRetryKey(k => k + 1)}>
+                <Text style={styles.chartDataRetry}>RETRY</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {selected.length > 0 && (
             <View style={styles.legendRow}>
@@ -1672,7 +1452,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(27,31,40,0.55)',
   },
-  chartLoadingText: { color: colors.secondaryText, fontSize: 11, marginTop: 6 },
+  chartLoadingText: { color: colors.secondaryText, fontSize: 11 },
+  chartDataNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  chartDataRetry: {
+    color: colors.accent,
+    fontSize: 10,
+    fontWeight: '700',
+    marginLeft: 10,
+  },
   gridLineAbs: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#262b36' },
   baselineAbs: {
     position: 'absolute',

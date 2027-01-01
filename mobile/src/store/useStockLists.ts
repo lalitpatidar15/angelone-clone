@@ -154,6 +154,8 @@ export function useStockLists() {
       // Home feed sections
       HOME_INTERESTED: rotate(byValue, 0, 3),
       HOME_TOP_MOVERS: rotate(byChangeDesc, 0, 3),
+      HOME_TOP_MOVERS_LOSERS: rotate(byChangeAsc, 0, 3),
+      HOME_TOP_MOVERS_LARGE: rotate(byPriceDesc, 0, 3),
       HOME_MOST_BOUGHT: rotate(byVolume, 0, 3),
       HOME_SIMILAR: rotate(byVolume, 3, 3),
       HOME_TOP_INTRADAY: rotate(byAbsChange, 0, 3),

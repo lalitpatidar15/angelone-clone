@@ -1,12 +1,12 @@
 ﻿export const colors = {
-  background: '#12151c',
-  card: '#20242e',
-  primary: '#3b5af1',
-  text: '#fff',
-  secondaryText: '#aaa',
+  background: '#151821',
+  card: '#1c2029',
+  primary: '#4d6bff',
+  text: '#ffffff',
+  secondaryText: '#8b93a7',
   accent: '#5e72e4',
-  error: '#ff4444',
-  success: '#00c853',
+  error: '#f05a5a',
+  success: '#2fd6a3',
 };
 
 export const spacing = {

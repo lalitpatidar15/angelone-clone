@@ -19,6 +19,8 @@ const YAHOO_HEADERS = { 'User-Agent': BROWSER_UA, Accept: 'application/json' };
 const NSE_HEADERS = { 'User-Agent': BROWSER_UA, Accept: 'text/csv,*/*' };
 
 const NSE_NIFTY50_URLS = [
+  'https://nsearchives.nseindia.com/content/indices/ind_nifty200list.csv',
+  'https://nsearchives.nseindia.com/content/indices/ind_nifty100list.csv',
   'https://nsearchives.nseindia.com/content/indices/ind_nifty50list.csv',
   'https://archives.nseindia.com/content/indices/ind_nifty50list.csv',
 ];
@@ -40,6 +42,8 @@ export function mapSymbol(symbol) {
   const s = String(symbol || '').toUpperCase().trim();
   if (!s) return '';
   if (s.startsWith('^')) return s;
+  // Yahoo futures / FX tickers (CL=F, GC=F, USDINR=X) are already complete.
+  if (s.includes('=')) return s;
   if (s === 'NIFTY' || s === 'NIFTY50' || s === 'NIFTY 50') return '^NSEI';
   if (s === 'SENSEX') return '^BSESN';
   if (s === 'BANKNIFTY' || s === 'NIFTY BANK') return '^NSEBANK';
@@ -258,7 +262,7 @@ function instrumentFromQuote(item, quote, now) {
  * Build the instrument list from the NSE NIFTY 50 + NSE ETF universe with live
  * Yahoo Finance quotes. No symbol or price is hardcoded.
  */
-export async function fetchYahooInstruments({ limit = 50, etfLimit = 6 } = {}) {
+export async function fetchYahooInstruments({ limit = 200, etfLimit = 12 } = {}) {
   const [stocks, etfs] = await Promise.all([
     fetchNseUniverse(),
     fetchNseEtfUniverse(etfLimit).catch(() => []),
@@ -272,14 +276,16 @@ export async function fetchYahooInstruments({ limit = 50, etfLimit = 6 } = {}) {
   }
   const now = new Date().toISOString();
 
-  const results = await mapLimit(selected, 10, async (item) => {
-    try {
-      const quote = await fetchYahooQuote(item.symbol);
-      return instrumentFromQuote(item, quote, now);
-    } catch (e) {
-      console.warn(`[yahoo] quote failed for ${item.symbol}: ${e.message || e}`);
+  // Batch quotes through the Yahoo spark endpoint (20 symbols per call, with
+  // chart fallback) so the full NIFTY 200 + ETF universe loads in a few seconds.
+  const quoteMap = await fetchYahooQuoteBatch(selected.map((r) => r.symbol));
+  const results = selected.map((item) => {
+    const quote = quoteMap[String(item.symbol || '').trim().toUpperCase()];
+    if (!quote) {
+      console.warn(`[yahoo] quote failed for ${item.symbol}`);
       return null;
     }
+    return instrumentFromQuote(item, quote, now);
   });
 
   const instruments = results.filter(Boolean);
@@ -316,20 +322,104 @@ export async function syncInstrumentsFromYahoo(db, options = {}) {
   return { total: incoming.length, inserted, updated, source: 'yahoo_finance', symbols: incoming.map((i) => i.symbol) };
 }
 
+function quoteFromYahooMeta(meta, requestedSymbol) {
+  const price = Number(meta?.regularMarketPrice);
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const yahooSymbol = String(meta.symbol || mapSymbol(requestedSymbol));
+  const prevClose = Number(meta.chartPreviousClose ?? meta.previousClose ?? price);
+  const change = price - prevClose;
+  const changePct = prevClose ? (change / prevClose) * 100 : 0;
+  return {
+    source: 'yahoo_finance',
+    symbol: plainSymbol(yahooSymbol),
+    yahooSymbol,
+    name: meta.longName || meta.shortName || plainSymbol(yahooSymbol),
+    ltp: price,
+    open: Number(meta.regularMarketOpen ?? meta.regularMarketPrice ?? prevClose ?? price),
+    high: Number(meta.regularMarketDayHigh ?? price),
+    low: Number(meta.regularMarketDayLow ?? price),
+    close: prevClose,
+    change: Number(change),
+    change_pct: Number(changePct),
+    volume: Number(meta.regularMarketVolume ?? 0),
+    high52: meta.fiftyTwoWeekHigh ?? null,
+    low52: meta.fiftyTwoWeekLow ?? null,
+    currency: meta.currency || 'INR',
+    exchangeName: meta.exchangeName || '',
+    market_state: meta.marketState || null,
+    timestamp: meta.regularMarketTime
+      ? new Date(meta.regularMarketTime * 1000).toISOString()
+      : new Date().toISOString(),
+  };
+}
+
+/**
+ * Batch quote fetch keyed by the requested display symbol.
+ * Uses Yahoo's spark endpoint (up to 20 symbols per call) and falls back to
+ * individual chart calls for anything spark did not return. No symbol cap.
+ */
+export async function fetchYahooQuoteBatch(symbols) {
+  const unique = [
+    ...new Set(
+      (symbols || [])
+        .map((s) => String(s || '').trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  ];
+  const out = {};
+  if (!unique.length) return out;
+
+  for (const chunk of chunkArray(unique, 20)) {
+    const tickers = chunk.map((sym) => mapSymbol(sym)).filter(Boolean);
+    let metaByTicker = new Map();
+    try {
+      const url = `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${tickers
+        .map((t) => encodeURIComponent(t))
+        .join(',')}&interval=1d&range=1d`;
+      const data = await fetchJson(url, 9000);
+      const results = Array.isArray(data?.spark?.result) ? data.spark.result : [];
+      for (const item of results) {
+        const meta = item?.response?.[0]?.meta;
+        if (meta?.symbol) metaByTicker.set(String(meta.symbol).toUpperCase(), meta);
+      }
+    } catch {
+      metaByTicker = new Map();
+    }
+
+    const missing = [];
+    for (const sym of chunk) {
+      const ticker = mapSymbol(sym).toUpperCase();
+      const meta = metaByTicker.get(ticker);
+      const quote = meta ? quoteFromYahooMeta(meta, sym) : null;
+      if (quote) out[sym] = quote;
+      else missing.push(sym);
+    }
+
+    if (missing.length) {
+      const fallback = await mapLimit(missing, 6, async (sym) => {
+        try {
+          return { sym, quote: await fetchYahooQuote(sym) };
+        } catch {
+          return { sym, quote: null };
+        }
+      });
+      for (const { sym, quote } of fallback) {
+        if (quote) out[sym] = quote;
+      }
+    }
+  }
+  return out;
+}
+
 /** Batch Yahoo quotes shaped like the live-market API response. */
 export async function fetchYahooQuotes(symbols) {
-  const unique = [...new Set((symbols || []).map((s) => String(s || '').trim().toUpperCase()).filter(Boolean))].slice(0, 60);
-  const settled = await mapLimit(unique, 12, async (sym) => {
-    try {
-      return { sym, quote: await fetchYahooQuote(sym) };
-    } catch {
-      return { sym, quote: null };
-    }
-  });
+  const unique = [...new Set((symbols || []).map((s) => String(s || '').trim().toUpperCase()).filter(Boolean))];
+  const map = await fetchYahooQuoteBatch(unique);
 
   const quotes = {};
   const unfetched = [];
-  for (const { sym, quote } of settled) {
+  for (const sym of unique) {
+    const quote = map[sym];
     if (!quote) {
       unfetched.push(sym);
       continue;

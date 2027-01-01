@@ -15,6 +15,7 @@ import {
   fetchIpos,
   fetchMarketSummary,
   fetchMutualFunds,
+  fetchNews,
   fetchResearch,
   fetchUsStocks,
 } from '../api/content';
@@ -30,7 +31,6 @@ import {
 import AppIcon from '../components/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Text from '../components/AppText';
-import { AngelOneWordmark } from '../components/Brand';
 
 const HOME_TABS = ['Stocks', 'F&O', 'Mutual Funds', 'Commodity'];
 
@@ -462,40 +462,74 @@ const CommoditiesSection = ({ navigation, live = true }: any) => {
   );
 };
 
+const NEWS_LOGO_BG = ['#e02020', '#0f3d3e', '#1565c0', '#6a3fd6', '#159a5b', '#c9a227'];
+
 const NewsSection = ({ navigation }: any) => {
   const { getQuote } = useMarketData();
-  const { HOME_NEWS } = useStockLists();
+  const { data: news, loading, error } = useContent(() => fetchNews(8), []);
+  const items = (news || []).slice(0, 5);
   return (
     <View style={styles.section}>
       <SectionHeader title="Stocks in the News" onViewAll={() => navigation.navigate('TrendingNews')} />
-      {HOME_NEWS.map(item => {
-        const view = liveStockView(item, getQuote(item.symbol));
+      {loading && <Text style={styles.stockChange}>Loading live news…</Text>}
+      {!loading && !!error && <Text style={styles.stockChange}>Live news unavailable right now</Text>}
+      {items.map((item, idx) => {
+        const symbol = String(item.symbol || '').toUpperCase();
+        const q = symbol ? getQuote(symbol) : null;
+        const up = q ? q.change_pct >= 0 : item.up;
+        const price = q ? `₹${formatNumber(q.ltp)}` : item.price;
+        const change = q
+          ? `${formatSigned(q.change)} (${formatSignedPct(q.change_pct)})`
+          : item.change;
+        const title = item.headline || item.title || '';
         return (
-          <View key={item.symbol} style={styles.newsRow}>
-            <StockLogo text={item.logo} bg={item.bg} fg={item.fg} size={44} />
+          <TouchableOpacity
+            key={item.id || `${symbol}-${idx}`}
+            style={styles.newsRow}
+            activeOpacity={0.85}
+            onPress={() =>
+              symbol
+                ? navigation.navigate('StockDetail', { symbol, price, change, up })
+                : navigation.navigate('TrendingNews')
+            }>
+            <StockLogo
+              text={(symbol || 'N').slice(0, 2)}
+              bg={NEWS_LOGO_BG[idx % NEWS_LOGO_BG.length]}
+              fg="#fff"
+              size={44}
+            />
             <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={styles.newsSymbol}>{item.symbol}</Text>
-              <Text style={styles.newsSource}>{item.source}</Text>
+              {!!symbol && <Text style={styles.newsSymbol}>{symbol}</Text>}
+              <Text style={styles.newsSource}>{item.sourceName || item.publisher || 'Live market news'}</Text>
               <Text style={styles.newsHeadline} numberOfLines={2}>
-                {item.headline}
+                {title}
               </Text>
-              <TouchableOpacity
-                onPress={() =>
-                  navigation.navigate('StockDetail', {
-                    symbol: item.symbol,
-                    price: view.price,
-                    change: view.change,
-                    up: view.up,
-                  })
-                }>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={styles.newsReadMore}>Read More</Text><AppIcon name="chevronRight" size={14} color={StyleSheet.flatten(styles.newsReadMore)?.color || colors.accent} /></View>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={styles.newsReadMore}>Read More</Text>
+                <AppIcon
+                  name="chevronRight"
+                  size={14}
+                  color={StyleSheet.flatten(styles.newsReadMore)?.color || colors.accent}
+                />
+              </View>
             </View>
-            <View style={{ alignItems: 'flex-end', marginLeft: 8, maxWidth: 110 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={[styles.newsPrice, { color: view.up ? colors.success : colors.error }]}>{view.price}</Text><AppIcon name={view.up ? 'arrowUp' : 'arrowDown'} size={11} color={view.up ? colors.success : colors.error} style={{ marginLeft: 3 }} /></View>
-              <Text style={styles.newsChange}>{view.change}</Text>
-            </View>
-          </View>
+            {!!price && (
+              <View style={{ alignItems: 'flex-end', marginLeft: 8, maxWidth: 110 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={[styles.newsPrice, { color: up ? colors.success : colors.error }]}>
+                    {price}
+                  </Text>
+                  <AppIcon
+                    name={up ? 'arrowUp' : 'arrowDown'}
+                    size={11}
+                    color={up ? colors.success : colors.error}
+                    style={{ marginLeft: 3 }}
+                  />
+                </View>
+                <Text style={styles.newsChange}>{change}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
         );
       })}
     </View>
@@ -735,6 +769,32 @@ const UsStocksSection = ({ navigation }: any) => {
   );
 };
 
+const TopMoversSection = ({ navigation }: any) => {
+  const { HOME_TOP_MOVERS, HOME_TOP_MOVERS_LOSERS, HOME_TOP_MOVERS_LARGE } = useStockLists();
+  const [tab, setTab] = useState('Gainers');
+  const stocks = tab === 'Losers' ? HOME_TOP_MOVERS_LOSERS : tab === 'Large Cap' ? HOME_TOP_MOVERS_LARGE : HOME_TOP_MOVERS;
+  return (
+    <View style={styles.section}>
+      <SectionHeader title="Top Movers" onViewAll={() => navigation.navigate('Watchlist')} />
+      <View style={styles.filterTabs}>
+        {['Gainers', 'Losers', 'Large Cap'].map(t => (
+          <TouchableOpacity
+            key={t}
+            style={[styles.filterTab, tab === t && styles.activeFilter]}
+            onPress={() => setTab(t)}>
+            <Text style={[styles.filterText, tab === t && styles.activeFilterText]}>{t}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        {stocks.map((s: any, i: number) => (
+          <StockCard key={`${s.symbol}-${i}`} stock={s} navigation={navigation} />
+        ))}
+      </ScrollView>
+    </View>
+  );
+};
+
 const StocksFeed = ({ navigation }: any) => {
   const { data: topFunds } = useContent(() => fetchMutualFunds('', 1, '3y'), []);
   const sipFund = topFunds?.[0] || null;
@@ -748,7 +808,6 @@ const StocksFeed = ({ navigation }: any) => {
     });
   const {
     HOME_INTERESTED,
-    HOME_TOP_MOVERS,
     HOME_MOST_BOUGHT,
     HOME_SIMILAR,
     HOME_TOP_INTRADAY,
@@ -770,28 +829,7 @@ const StocksFeed = ({ navigation }: any) => {
     <SipBanner fund={sipFund} onPress={openSip} />
 
     <StockSection title="Stocks You're Interested In" stocks={HOME_INTERESTED} navigation={navigation} />
-
-    {/* Top Movers */}
-    <View style={styles.section}>
-      <SectionHeader title="Top Movers" onViewAll={() => navigation.navigate('Watchlist')} />
-      <View style={styles.filterTabs}>
-        <TouchableOpacity style={[styles.filterTab, styles.activeFilter]}>
-          <Text style={styles.activeFilterText}>Gainers</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.filterTab}>
-          <Text style={styles.filterText}>Losers</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.filterTab}>
-          <Text style={styles.filterText}>Large Cap</Text>
-        </TouchableOpacity>
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        {HOME_TOP_MOVERS.map((s, i) => (
-          <StockCard key={`${s.symbol}-${i}`} stock={s} navigation={navigation} />
-        ))}
-      </ScrollView>
-    </View>
-
+    <TopMoversSection navigation={navigation} />
     <StockSection title="Most Bought" stocks={HOME_MOST_BOUGHT} navigation={navigation} />
     <StockSection title="Similar Stocks" stocks={HOME_SIMILAR} navigation={navigation} />
 
@@ -821,11 +859,8 @@ const StocksFeed = ({ navigation }: any) => {
       </View>
     </View>
 
-    <BondsSection navigation={navigation} />
-    <UsStocksSection navigation={navigation} />
-
-    <ProInsightBanner onPress={() => navigation.navigate('ProInsight')} />
     <StockSection title="Top Intraday" stocks={HOME_TOP_INTRADAY} navigation={navigation} />
+    <ProInsightBanner onPress={() => navigation.navigate('ProInsight')} />
 
     <ProPlusBanner onPress={() => navigation.navigate('BrokerageCharges')} />
     <ResearchSection navigation={navigation} />
@@ -847,12 +882,12 @@ const StocksFeed = ({ navigation }: any) => {
     <CommoditiesSection navigation={navigation} />
     <StockSection title="Popular Companies" stocks={HOME_POPULAR_COMPANIES} navigation={navigation} />
     <StockSection title="Buy Up to 5x with Pay Later (MTF)" stocks={HOME_MTF} navigation={navigation} />
-    <BestEtfSection navigation={navigation} />
-    <TradingSignalsSection navigation={navigation} />
 
     <RewardsRow navigation={navigation} />
     <StockSection title="ETFs By Angel One" stocks={HOME_ETFS_BY_ANGEL} navigation={navigation} />
     <PreMarketSection navigation={navigation} />
+    <BestEtfSection navigation={navigation} />
+    <TradingSignalsSection navigation={navigation} />
     <ToolsRow navigation={navigation} />
     <LearningSection navigation={navigation} />
     <SavingsFooter />
@@ -1024,17 +1059,6 @@ const HomeScreen = ({ navigation }: any) => {
 
       {/* Header */}
       <View style={styles.header}>
-        <View style={styles.brandRow}>
-          <AngelOneWordmark size={20} color="#ffffff" markColor="#4D6BFF" />
-          <View style={styles.brandRight}>
-            <TouchableOpacity
-              style={styles.bellBtn}
-              onPress={() => navigation.navigate('Notifications')}>
-              <AppIcon name="bell" size={17} color={colors.text} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
         <View style={styles.headerTop}>
           <TouchableOpacity
             style={styles.headerSide}

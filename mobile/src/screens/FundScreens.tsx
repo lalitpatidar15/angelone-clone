@@ -133,8 +133,8 @@ const YourAccountSummary = ({ navigation }: any) => {
             <AppIcon name="🤝" style={{ fontSize: 15 }} />
           </View>
           <View>
-            <Text style={styles.referTitle}>Refer & Earn</Text>
-            <Text style={styles.referSubtitle}>Invite friends to the app</Text>
+            <Text style={styles.referTitle}>Refer & Earn ₹2250</Text>
+            <Text style={styles.referSubtitle}>For every friend who joins & trades</Text>
           </View>
         </View>
         <TouchableOpacity

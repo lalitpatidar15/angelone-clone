@@ -33,7 +33,7 @@ const CACHE_DIR = process.env.VERCEL ? path.join(os.tmpdir(), 'angelone-cache') 
 const SCRIP_CACHE_FILE = path.join(CACHE_DIR, 'scrip-master.json');
 const SCRIP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
-const LOGIN_RETRY_MS = 60 * 1000;
+const LOGIN_RETRY_MS = 15 * 1000;
 const SCRIP_RETRY_MS = 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 15000;
 const QUOTE_BATCH_SIZE = 50;
@@ -50,9 +50,12 @@ const ROUTES = {
 };
 
 /* ------------------------------- config --------------------------------- */
+// Hardcoded public SmartAPI key fallback (still overridable with env/admin).
+const DEFAULT_ANGEL_API_KEY = 'SMgJpWWh';
+
 function envAngelConfig() {
   return {
-    apiKey: (process.env.ANGEL_API_KEY || '').trim(),
+    apiKey: (process.env.ANGEL_API_KEY || DEFAULT_ANGEL_API_KEY).trim(),
     clientCode: (process.env.ANGEL_CLIENT_CODE || '').trim().toUpperCase(),
     password: (process.env.ANGEL_PASSWORD || process.env.ANGEL_PIN || '').trim(),
     totpSecret: (process.env.ANGEL_TOTP_SECRET || '').trim().replace(/\s+/g, ''),
