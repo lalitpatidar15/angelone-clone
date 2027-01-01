@@ -739,6 +739,29 @@ async function fetchQuotesByTokens(exchange, tokens) {
  * Fetch live quotes for a list of display symbols (NSE equities / indices).
  * Returns `{ quotes: { SYMBOL: quote }, unfetched: [symbols] }`.
  */
+/**
+ * Wait briefly for the (large) scrip master to load. On a cold serverless
+ * instance the download can take far longer than the mobile request budget, so
+ * we don't block the whole quote request: callers fail fast to the public
+ * Yahoo fallback and the scrip master keeps loading in the background for the
+ * next poll.
+ */
+async function waitForScripMaster(maxWaitMs) {
+  if (scrip.loaded) return;
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(false), maxWaitMs);
+  });
+  try {
+    const ok = await Promise.race([ensureScripMaster().then(() => true), timeout]);
+    if (!ok && !scrip.loaded) {
+      throw new Error('Angel One scrip master is still loading in the background');
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function getLiveQuotes(symbols) {
   const requested = [
     ...new Set((Array.isArray(symbols) ? symbols : []).map(canonicalSymbol).filter(Boolean)),
@@ -747,7 +770,7 @@ export async function getLiveQuotes(symbols) {
 
   // Index quotes use fixed tokens and don't need the equity scrip master.
   if (requested.some((s) => !INDEX_BY_CANONICAL.has(s))) {
-    await ensureScripMaster();
+    await waitForScripMaster(5000);
   }
 
   const resolved = [];

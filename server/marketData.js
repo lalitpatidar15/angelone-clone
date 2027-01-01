@@ -650,12 +650,13 @@ export async function ensureLiveInstruments(db, { maxAgeMs = LIVE_PRICE_TTL_MS }
 
   liveRefresh.ensure = (async () => {
     const col = db.collection('instruments');
-    // Rows from the old hardcoded seed have no updated_at / yahoo source.
+    // Rows from the old hardcoded seed have no updated_at / source at all.
+    // Admin-created instruments (source 'admin' / 'angel_one') are NOT legacy
+    // and must never trigger a full Yahoo re-sync on every request.
     const legacyQuery = {
       $or: [
         { updated_at: { $exists: false } },
         { source: { $exists: false } },
-        { source: { $nin: ['yahoo_finance', 'unlisted'] } },
       ],
     };
     const [total, legacy] = await Promise.all([
