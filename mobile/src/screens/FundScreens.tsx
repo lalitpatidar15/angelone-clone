@@ -134,7 +134,7 @@ const YourAccountSummary = ({ navigation }: any) => {
           </View>
           <View>
             <Text style={styles.referTitle}>Refer & Earn ₹2250</Text>
-            <Text style={styles.referSubtitle}>For every friend who joins & trades</Text>
+            <Text style={styles.referSubtitle}>Get ₹750 for each referral</Text>
           </View>
         </View>
         <TouchableOpacity

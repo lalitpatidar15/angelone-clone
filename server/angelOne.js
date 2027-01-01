@@ -607,10 +607,14 @@ async function ensureScripMaster() {
 
 /* ------------------------------ instruments ------------------------------ */
 async function searchScripRaw(exchange, query) {
-  const data = await callSmart(ROUTES.SEARCH_SCRIP, {
-    exchange: String(exchange || 'NSE').toUpperCase(),
-    searchscrip: String(query || '').trim(),
-  });
+  const data = await callSmart(
+    ROUTES.SEARCH_SCRIP,
+    {
+      exchange: String(exchange || 'NSE').toUpperCase(),
+      searchscrip: String(query || '').trim(),
+    },
+    { timeout: 6000 },
+  );
   return Array.isArray(data) ? data : [];
 }
 

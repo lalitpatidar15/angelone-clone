@@ -162,7 +162,12 @@ function MainTabs() {
           paddingBottom: Math.max(insets.bottom, 6),
           paddingTop: 6,
         },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+        tabBarLabelStyle: {
+          fontSize: 10,
+          fontWeight: '600',
+          letterSpacing: 0.4,
+          textTransform: 'uppercase',
+        },
         tabBarIcon: ({ color, focused }) => (
           <AppIcon
             name={TAB_ICONS[route.name]}
