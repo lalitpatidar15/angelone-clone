@@ -369,7 +369,7 @@ export async function fetchYahooQuoteBatch(symbols) {
   const out = {};
   if (!unique.length) return out;
 
-  for (const chunk of chunkArray(unique, 20)) {
+  await mapLimit(chunkArray(unique, 20), 4, async (chunk) => {
     const tickers = chunk.map((sym) => mapSymbol(sym)).filter(Boolean);
     let metaByTicker = new Map();
     try {
@@ -396,7 +396,7 @@ export async function fetchYahooQuoteBatch(symbols) {
     }
 
     if (missing.length) {
-      const fallback = await mapLimit(missing, 6, async (sym) => {
+      const fallback = await mapLimit(missing, 4, async (sym) => {
         try {
           return { sym, quote: await fetchYahooQuote(sym) };
         } catch {
@@ -407,7 +407,7 @@ export async function fetchYahooQuoteBatch(symbols) {
         if (quote) out[sym] = quote;
       }
     }
-  }
+  });
   return out;
 }
 
@@ -586,11 +586,8 @@ export async function refreshInstrumentsLive(db, { maxAgeMs = LIVE_PRICE_TTL_MS,
     if (!rows.length) return { updated: 0, failed: 0, total: 0, skipped: true };
 
     const symbols = rows.map((r) => String(r.symbol || '').trim().toUpperCase()).filter(Boolean);
-    const quotes = {};
-    for (const part of chunkArray([...new Set(symbols)], 40)) {
-      const res = await fetchYahooQuotes(part);
-      Object.assign(quotes, res.quotes);
-    }
+    // Batch (and internally parallelise) the whole universe in one pass.
+    const { quotes } = await fetchYahooQuotes([...new Set(symbols)]);
 
     const now = new Date().toISOString();
     const ops = [];

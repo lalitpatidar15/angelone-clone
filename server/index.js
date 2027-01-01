@@ -225,6 +225,20 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 /* -------------------- Market data (no database required) ------------------- */
 
+// Live market routes are registered before the general /api DB middleware, so
+// load the admin-saved SmartAPI credentials here. Without this, a cold
+// serverless instance would keep falling back to Yahoo even though valid
+// Angel One credentials are stored in MongoDB.
+app.use('/api/market', async (req, res, next) => {
+  try {
+    const db = await ready();
+    await loadAngelConfig(db);
+  } catch (e) {
+    console.warn('[angel-one] market route could not load saved credentials:', e.message || e);
+  }
+  next();
+});
+
 // Live quote for admin instruments: Angel One SmartAPI (read-only) first, Yahoo Finance as fallback
 app.get('/api/market/quote', auth, async (req, res) => {
   const symbol = String(req.query.symbol || '').trim();
