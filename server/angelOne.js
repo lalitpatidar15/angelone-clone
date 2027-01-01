@@ -894,13 +894,17 @@ export async function getLiveCandles(symbolInput, rangeInput = '1D') {
   if (!inst) throw new Error(`Unknown symbol: ${symbolInput}`);
 
   const load = async (spec) => {
-    const data = await callSmart(ROUTES.CANDLE_DATA, {
-      exchange: inst.exchange,
-      symboltoken: inst.token,
-      interval: spec.interval,
-      fromdate: fmtIST(spec.from),
-      todate: fmtIST(spec.to),
-    });
+    const data = await callSmart(
+      ROUTES.CANDLE_DATA,
+      {
+        exchange: inst.exchange,
+        symboltoken: inst.token,
+        interval: spec.interval,
+        fromdate: fmtIST(spec.from),
+        todate: fmtIST(spec.to),
+      },
+      { timeout: 10000 },
+    );
     return (Array.isArray(data) ? data : [])
       .map((row) => ({
         t: row[0] ? new Date(row[0]).getTime() : 0,

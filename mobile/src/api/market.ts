@@ -253,7 +253,7 @@ export async function getJson<T>(
 
 /** Server + market data status (never throws). */
 export function fetchLiveStatus(): Promise<ApiResult<LiveStatus>> {
-  return getJson<LiveStatus>('/market/live/status', undefined, 5000);
+  return getJson<LiveStatus>('/market/live/status', undefined, 20000);
 }
 
 /**
@@ -296,7 +296,7 @@ export async function fetchLiveQuotes(
 
 /** Live quotes for NIFTY / SENSEX / BANKNIFTY / FINNIFTY. */
 export async function fetchLiveIndices(): Promise<LiveIndex[] | null> {
-  const res = await getJson<{ indices?: LiveIndex[] }>('/market/live/indices');
+  const res = await getJson<{ indices?: LiveIndex[] }>('/market/live/indices', undefined, 20000);
   if (!res.ok || !Array.isArray(res.data.indices)) return null;
   return res.data.indices.filter((i) => i && i.key && Number.isFinite(Number(i.value)));
 }
@@ -312,7 +312,7 @@ export async function fetchLiveCandles(
       symbol: canonicalSymbol(symbol),
       range,
     },
-    25000,
+    45000,
   );
   if (!res.ok || !Array.isArray((res.data as any).candles)) return null;
   const candles = ((res.data as any).candles as LiveCandle[]).filter(
@@ -333,7 +333,7 @@ export async function fetchLiveOptionChain(
       symbol: canonicalSymbol(symbol),
       expiry,
     },
-    25000,
+    45000,
   );
   if (!res.ok) return null;
   const data = res.data as any;
