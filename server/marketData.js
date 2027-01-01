@@ -501,7 +501,9 @@ const YAHOO_RANGE_MAP = {
   '1M': { range: '1mo', interval: '1d' },
   '3M': { range: '3mo', interval: '1d' },
   '1Y': { range: '1y', interval: '1d' },
-  ALL: { range: '5y', interval: '1wk' },
+  '3Y': { range: '5y', interval: '1wk' },
+  '5Y': { range: '5y', interval: '1wk' },
+  ALL: { range: 'max', interval: '1mo' },
 };
 
 /** Yahoo Finance fallback candles for the chart screen. */

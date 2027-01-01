@@ -37,6 +37,7 @@ import { useMarketData } from '../store/MarketDataContext';
 import AppIcon from '../components/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Text from '../components/AppText';
+import { openInstrumentDetail } from '../utils/instrumentNav';
 
 const SAFE = ({ navigation, title, right, children }: any) => (
   <SafeAreaView style={ds.page}>
@@ -774,6 +775,8 @@ const StockSipScreen = ({ navigation }: any) => {
       up,
       freq: i === 0 ? 'Monthly • 5th' : i === 1 ? 'Monthly • 10th' : 'Weekly • Mon',
       qty: '1 share',
+      name: s.name,
+      segment: s.segment,
     };
   });
 
@@ -829,7 +832,7 @@ const StockSipScreen = ({ navigation }: any) => {
           <TouchableOpacity
             key={s.symbol}
             style={[pStyles.stockSipRow, i === sipPlans.length - 1 && { borderBottomWidth: 0 }]}
-            onPress={() => navigation.navigate('StockDetail', { symbol: s.symbol, exchange: 'NSE', price: s.price, change: s.change, up: s.up })}>
+            onPress={() => openInstrumentDetail(navigation, { symbol: s.symbol, exchange: 'NSE', price: s.price, change: s.change, up: s.up, segment: s.segment, name: s.name })}>
             <View style={{ flex: 1 }}>
               <Text style={pStyles.stockSipSymbol}>{s.symbol}</Text>
               <Text style={pStyles.stockSipMeta}>{s.freq} • {s.qty}</Text>

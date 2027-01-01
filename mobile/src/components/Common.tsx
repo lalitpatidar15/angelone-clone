@@ -8,6 +8,7 @@ import {
   StatusBar,
 } from 'react-native';
 import { colors } from '../theme/colors';
+import { openInstrumentDetail } from '../utils/instrumentNav';
 import { globalStyles } from '../theme/styles';
 import { useMarketData } from '../store/MarketDataContext';
 import { useStockLists, useIndexList } from '../store/useStockLists';
@@ -312,12 +313,14 @@ const WatchlistScreen =  ({ navigation }: any) => {
                 key={stock.symbol}
                 style={styles.stockRow}
                 onPress={() =>
-                  navigation.navigate('StockDetail', {
+                  openInstrumentDetail(navigation, {
                     symbol: stock.symbol,
                     exchange: stock.exchange,
                     price,
                     change,
                     up,
+                    name: stock.name,
+                    segment: stock.segment,
                   })
                 }>
                 <View style={{ flex: 1 }}>
@@ -512,12 +515,13 @@ const PortfolioScreen =  ({ navigation }: any) => {
                     key={h.id}
                     style={[styles.stockRow, idx === holdings.length - 1 && { borderBottomWidth: 0 }]}
                     onPress={() =>
-                      navigation.navigate('StockDetail', {
+                      openInstrumentDetail(navigation, {
                         symbol: h.symbol || '',
                         exchange: h.exchange || 'NSE',
                         price: `₹${formatNumber(h.ltp || 0)}`,
                         change: h.change_pct != null ? formatSignedPct(h.change_pct) : '—',
                         up: (h.change_pct || 0) >= 0,
+                        name: h.name ?? undefined,
                       })
                     }>
                     <View style={{ flex: 1 }}>

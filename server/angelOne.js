@@ -693,6 +693,19 @@ function normalizeQuote(item, inst) {
       ? (change / close) * 100
       : 0;
 
+  const depthRaw = item.depth || {};
+  const mapDepthLevel = (l) => ({
+    price: num(l?.price),
+    qty: num(l?.quantity ?? l?.qty),
+    orders: num(l?.orders),
+  });
+  const buyDepth = Array.isArray(depthRaw.buy)
+    ? depthRaw.buy.slice(0, 5).map(mapDepthLevel).filter((l) => l.price > 0 || l.qty > 0)
+    : [];
+  const sellDepth = Array.isArray(depthRaw.sell)
+    ? depthRaw.sell.slice(0, 5).map(mapDepthLevel).filter((l) => l.price > 0 || l.qty > 0)
+    : [];
+
   return {
     symbol: inst?.symbol || canonicalSymbol(item.tradingSymbol),
     exchange: item.exchange || inst?.exchange || '',
@@ -709,6 +722,10 @@ function normalizeQuote(item, inst) {
     oi: num(item.opnInterest),
     high52: numOrNull(item.fiftyTwoWeekHigh),
     low52: numOrNull(item.fiftyTwoWeekLow),
+    upperCircuit: numOrNull(pick(item, ['upperCircuit', 'upperCircuitLimit', 'upper_circuit'])),
+    lowerCircuit: numOrNull(pick(item, ['lowerCircuit', 'lowerCircuitLimit', 'lower_circuit'])),
+    vwap: numOrNull(pick(item, ['avgPrice', 'vwap', 'averagePrice', 'avgTradedPrice'])),
+    depth: buyDepth.length || sellDepth.length ? { buy: buyDepth, sell: sellDepth } : null,
     exchTradeTime: item.exchTradeTime || null,
     source: 'angel_one',
     ts: new Date().toISOString(),
@@ -902,13 +919,13 @@ function candleRangeSpec(range) {
       to: now,
     };
   }
-  const days = { '1W': 7, '1M': 30, '3M': 90, '1Y': 365, ALL: 1825 }[range] || 1;
+  const days = { '1W': 7, '1M': 30, '3M': 90, '1Y': 365, '3Y': 1095, '5Y': 1825, ALL: 7300 }[range] || 1;
   const interval = range === '1W' ? 'FIFTEEN_MINUTE' : range === '1M' ? 'ONE_HOUR' : 'ONE_DAY';
   return { interval, from: new Date(now.getTime() - days * 86400000), to: now };
 }
 
 export async function getLiveCandles(symbolInput, rangeInput = '1D') {
-  const range = ['1D', '1W', '1M', '3M', '1Y', 'ALL'].includes(String(rangeInput).toUpperCase())
+  const range = ['1D', '1W', '1M', '3M', '1Y', '3Y', '5Y', 'ALL'].includes(String(rangeInput).toUpperCase())
     ? String(rangeInput).toUpperCase()
     : '1D';
 
@@ -940,20 +957,31 @@ export async function getLiveCandles(symbolInput, rangeInput = '1D') {
       .filter((c) => c.c > 0 && c.o > 0);
   };
 
+  // Some accounts allow daily history for only a shorter window. Try the
+  // requested range first and fall back gracefully so long range charts still
+  // work with real (shorter) history.
+  const fallbacks =
+    range === 'ALL'
+      ? ['ALL', '5Y', '1Y']
+      : range === '5Y' || range === '3Y'
+      ? [range, '1Y']
+      : [range];
   let spec = candleRangeSpec(range);
-  let candles;
-  try {
-    candles = await load(spec);
-  } catch (e) {
-    // Some accounts allow daily history for only 1 year - retry ALL with 1Y.
-    if (range === 'ALL') {
-      spec = candleRangeSpec('1Y');
+  let candles = [];
+  let lastError = null;
+  for (const r of fallbacks) {
+    spec = candleRangeSpec(r);
+    try {
       candles = await load(spec);
-    } else {
-      throw e;
+      if (candles.length) break;
+      lastError = new Error(`No candle data returned by Angel One for ${symbolInput} (${r})`);
+    } catch (e) {
+      lastError = e;
     }
   }
-  if (!candles.length) throw new Error(`No candle data returned by Angel One for ${symbolInput} (${range})`);
+  if (!candles.length) {
+    throw lastError || new Error(`No candle data returned by Angel One for ${symbolInput} (${range})`);
+  }
 
   return {
     symbol: inst.symbol,

@@ -6,6 +6,17 @@ import { API_BASE_URL, MARKET_REQUEST_TIMEOUT_MS } from './config';
 /* Read-only display data from the server's Angel One SmartAPI proxy.         */
 /* There are deliberately NO order / trade / holdings / statement calls here. */
 
+export interface QuoteDepthLevel {
+  price: number;
+  qty: number;
+  orders?: number;
+}
+
+export interface QuoteDepth {
+  buy: QuoteDepthLevel[];
+  sell: QuoteDepthLevel[];
+}
+
 export interface LiveQuote {
   symbol: string;
   exchange: string;
@@ -22,6 +33,10 @@ export interface LiveQuote {
   oi?: number;
   high52?: number | null;
   low52?: number | null;
+  upperCircuit?: number | null;
+  lowerCircuit?: number | null;
+  vwap?: number | null;
+  depth?: QuoteDepth | null;
   source: string;
   ts: string;
   exchTradeTime?: string | null;
@@ -292,6 +307,21 @@ export async function fetchLiveQuotes(
     }
   }
   return { quotes: normalized, unfetched: res.data.unfetched || [], ts: res.data.ts };
+}
+
+/** Single live quote (includes market depth when the feed provides it). */
+export async function fetchLiveQuote(symbol: string): Promise<LiveQuote | null> {
+  const canon = canonicalSymbol(symbol);
+  if (!canon) return null;
+  const res = await getJson<{ quote?: LiveQuote }>(
+    '/market/live/quote',
+    { symbol: canon },
+    25000,
+  );
+  if (!res.ok || !res.data.quote) return null;
+  const q = res.data.quote;
+  if (!Number.isFinite(Number(q.ltp)) || Number(q.ltp) <= 0) return null;
+  return { ...q, symbol: canonicalSymbol(q.symbol || canon), ltp: Number(q.ltp) };
 }
 
 /** Live quotes for NIFTY / SENSEX / BANKNIFTY / FINNIFTY. */

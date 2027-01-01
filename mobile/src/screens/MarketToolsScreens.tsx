@@ -10,6 +10,7 @@ import {
   Linking,
 } from 'react-native';
 import { colors } from '../theme/colors';
+import { openInstrumentDetail } from '../utils/instrumentNav';
 import {
   DetailHeader,
   DetailCard,
@@ -345,7 +346,7 @@ const IndicesInsightScreen = ({ navigation }: any) => {
         <TouchableOpacity
           key={`${s.symbol}-${i}`}
           style={[pStyles.moverRow, i === HOME_TOP_MOVERS.length - 1 && { borderBottomWidth: 0 }]}
-          onPress={() => navigation.navigate('StockDetail', { symbol: s.symbol, exchange: 'NSE', price: s.price, change: s.change, up: s.up })}>
+          onPress={() => openInstrumentDetail(navigation, { symbol: s.symbol, exchange: 'NSE', price: s.price, change: s.change, up: s.up, name: s.name, segment: s.segment })}>
           <Text style={pStyles.itemSymbol}>{s.symbol}</Text>
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={{ color: s.up ? colors.success : colors.error, fontWeight: '700', fontSize: 11 }}>{s.price}</Text>
@@ -471,7 +472,7 @@ const PreMarketDetailScreen = ({ navigation }: any) => {
         <TouchableOpacity
           key={`${s.symbol}-${i}`}
           style={[pStyles.moverRow, i === arr.length - 1 && { borderBottomWidth: 0 }]}
-          onPress={() => navigation.navigate('StockDetail', { symbol: s.symbol, exchange: 'NSE', price: s.price, change: s.change, up: s.up })}>
+          onPress={() => openInstrumentDetail(navigation, { symbol: s.symbol, exchange: 'NSE', price: s.price, change: s.change, up: s.up, name: s.name, segment: s.segment })}>
           <Text style={pStyles.itemSymbol}>{s.symbol}</Text>
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={{ color: s.up ? colors.success : colors.error, fontWeight: '700', fontSize: 11 }}>{s.price}</Text>

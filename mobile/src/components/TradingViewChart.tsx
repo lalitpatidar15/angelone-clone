@@ -49,6 +49,8 @@ const RANGE_CONFIG: Record<string, { range: string; interval: string }> = {
   '1M': { range: '1M', interval: '60' },
   '3M': { range: '3M', interval: 'D' },
   '1Y': { range: '1Y', interval: 'W' },
+  '3Y': { range: '5Y', interval: 'W' },
+  '5Y': { range: '5Y', interval: 'M' },
   ALL: { range: 'ALL', interval: 'M' },
 };
 

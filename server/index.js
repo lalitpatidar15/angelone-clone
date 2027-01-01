@@ -34,6 +34,7 @@ import {
   getPublicOptionChain,
   getMutualFunds,
   getMutualFundDetail,
+  getEtfDetail,
   getIpos,
   getBonds,
   getCurrencies,
@@ -505,6 +506,10 @@ app.get('/api/content/mutual-funds/:code', (req, res) =>
     const fund = await getMutualFundDetail(req.params.code);
     return { source: 'amfi_mfapi', fund, ts: new Date().toISOString() };
   }, 'Mutual fund details unavailable'),
+);
+
+app.get('/api/content/etf/:symbol', (req, res) =>
+  sendContent(res, () => getEtfDetail(req.params.symbol), 'ETF details unavailable'),
 );
 
 app.get('/api/content/ipos', (req, res) => sendContent(res, () => getIpos(), 'IPO data unavailable'));

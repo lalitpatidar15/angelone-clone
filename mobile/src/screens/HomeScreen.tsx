@@ -31,6 +31,7 @@ import {
 import AppIcon from '../components/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Text from '../components/AppText';
+import { openInstrumentDetail } from '../utils/instrumentNav';
 
 const HOME_TABS = ['Stocks', 'F&O', 'Mutual Funds', 'Commodity'];
 
@@ -106,12 +107,14 @@ const StockCard = ({ stock, navigation }: any) => {
       style={styles.stockCard}
       activeOpacity={0.8}
       onPress={() =>
-        navigation.navigate('StockDetail', {
+        openInstrumentDetail(navigation, {
           symbol: stock.symbol,
-          exchange: 'NSE',
+          exchange: stock.exchange || 'NSE',
           price: view.price,
           change: view.change,
           up: view.up,
+          name: stock.name,
+          segment: stock.segment,
         })
       }>
       <StockLogo text={stock.logo} bg={stock.bg} fg={stock.fg} />
@@ -489,7 +492,7 @@ const NewsSection = ({ navigation }: any) => {
             activeOpacity={0.85}
             onPress={() =>
               symbol
-                ? navigation.navigate('StockDetail', { symbol, price, change, up })
+                ? openInstrumentDetail(navigation, { symbol, price, change, up, name: item.sourceName })
                 : navigation.navigate('TrendingNews')
             }>
             <StockLogo
@@ -564,12 +567,14 @@ const TradingSignalsSection = ({ navigation }: any) => {
             key={sig.symbol}
             style={styles.signalRow}
             onPress={() =>
-              navigation.navigate('StockDetail', {
+              openInstrumentDetail(navigation, {
                 symbol: sig.symbol,
-                exchange: 'NSE',
+                exchange: sig.exchange || 'NSE',
                 price: view.price,
                 change: view.change,
                 up: view.up,
+                name: sig.name,
+                segment: sig.segment,
               })
             }>
             <View style={[styles.signalIcon, { backgroundColor: sig.iconBg }]}>

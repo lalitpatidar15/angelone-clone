@@ -238,6 +238,97 @@ export interface ContentMarketSummary {
   optionChainSource: string | null;
 }
 
+export interface EtfDetailPeer {
+  symbol: string;
+  name: string;
+  logoUrl?: string | null;
+  exchange?: string;
+  ltp: number | null;
+  change: number | null;
+  changePct: number | null;
+  return1Y: number | null;
+  isin?: string | null;
+  searchId?: string | null;
+}
+
+export interface EtfDetailData {
+  source: string;
+  symbol: string;
+  exchange: string;
+  header: {
+    symbol: string;
+    name: string;
+    logoUrl?: string | null;
+    isin?: string | null;
+    exchange?: string;
+    industry?: string | null;
+  };
+  live: {
+    ltp: number | null;
+    open: number | null;
+    high: number | null;
+    low: number | null;
+    prevClose: number | null;
+    change: number | null;
+    changePct: number | null;
+    volume: number | null;
+    vwap: number | null;
+    upperCircuit: number | null;
+    lowerCircuit: number | null;
+    week52High: number | null;
+    week52Low: number | null;
+    totalBuyQty?: number | null;
+    totalSellQty?: number | null;
+    marketCapCr?: number | null;
+    allTimeHigh?: number | null;
+    allTimeLow?: number | null;
+    asOf?: string | null;
+  };
+  returns: {
+    sinceLaunchPct: number | null;
+    launchLabel: string | null;
+    cagr: { y1: number | null; y3: number | null; y5: number | null; all: number | null };
+    absolute: { y1: number | null; y3: number | null; y5: number | null; all: number | null };
+    suggestedReturn: number | null;
+  };
+  about: {
+    name: string;
+    amc: string | null;
+    aumCrores: number | null;
+    totalStocks: number | null;
+    foundedIn: number | null;
+    foundationDate: string | null;
+    risk: string | null;
+    manager: string | null;
+    category: string | null;
+    benchmark: string | null;
+    description: string | null;
+    isin: string | null;
+    logoUrl: string | null;
+  };
+  keyMetrics: {
+    expenseRatio: number | null;
+    inav: number | null;
+    peRatio: number | null;
+    pbRatio: number | null;
+    trackingError: number | null;
+  };
+  benchmarking: {
+    columns: string[];
+    rows: {
+      key: string;
+      label: string;
+      kind: string;
+      y1: number | null;
+      y3: number | null;
+      y5: number | null;
+      all: number | null;
+    }[];
+  };
+  peers: EtfDetailPeer[];
+  ts: string;
+}
+
 export interface ContentHome {
   research: ContentResearch[];
   researchOptions: ContentResearch[];
@@ -267,6 +358,13 @@ export function fetchMutualFundDetail(code: number | string): Promise<ContentFun
   return unwrap(getJson<{ fund: ContentFund }>(`/content/mutual-funds/${encodeURIComponent(String(code))}`, undefined, 20000)).then(
     (d) => (d && d.fund ? d.fund : null),
   );
+}
+
+export function fetchEtfDetail(symbol: string): Promise<EtfDetailData | null> {
+  if (!symbol) return Promise.resolve(null);
+  return unwrap(
+    getJson<EtfDetailData>(`/content/etf/${encodeURIComponent(symbol)}`, undefined, 30000),
+  ).then((d) => (d && d.symbol ? d : null));
 }
 
 export function fetchIpos(): Promise<{ ipos: ContentIpo[]; counts?: any } | null> {

@@ -86,6 +86,11 @@ const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
+const numOrNull = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
 
 /* ------------------------------- formatting ------------------------------- */
 
@@ -527,6 +532,224 @@ export async function getMutualFundDetail(code) {
   const n = Number(String(code).replace(/[^0-9]/g, ''));
   if (!n) throw new Error('A valid AMFI scheme code is required');
   return loadFund(n);
+}
+
+/* ---------------------------------- ETFs ---------------------------------- */
+
+/** Groww's published CAGR (%) converted to an absolute return (%) over `years`. */
+function absoluteFromCagr(cagr, years) {
+  const r = numOrNull(cagr);
+  if (r === null) return null;
+  const y = Number(years);
+  if (!Number.isFinite(y) || y <= 0) return r;
+  const value = Math.pow(1 + r / 100, y) - 1;
+  return Number.isFinite(value) ? value * 100 : null;
+}
+
+function slugifyFundTitle(title) {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * ETF fundamentals + peer comparison from Groww's public ETF / mutual-fund
+ * pages. Every number is sourced from the page or derived mathematically from
+ * the published CAGR and launch date (absolute returns). Missing values stay
+ * null so the app can show an honest unavailable state.
+ */
+export async function getEtfDetail(symbolInput) {
+  const sym = String(symbolInput || '').trim().toUpperCase().replace(/\.(NS|BO)$/, '');
+  if (!sym) throw new Error('ETF symbol is required');
+  return cached(`etf:${sym}`, 10 * 60 * 1000, async () => {
+    const search = await fetchJson(
+      `https://groww.in/v1/api/search/v3/query/global/st_query?query=${encodeURIComponent(sym)}`,
+      { headers: { Referer: 'https://groww.in/' } },
+    );
+    const rows = Array.isArray(search?.data?.content) ? search.data.content : [];
+    const hit =
+      rows.find((r) => r?.entity_type === 'ETF' && String(r?.nse_scrip_code || '').toUpperCase() === sym) ||
+      rows.find((r) => r?.entity_type === 'ETF');
+    if (!hit || !hit.search_id) throw new Error(`ETF fundamentals not found for ${sym}`);
+    if (String(hit.nse_scrip_code || '').toUpperCase() !== sym && hit.entity_type !== 'ETF') {
+      throw new Error(`ETF fundamentals not found for ${sym}`);
+    }
+
+    const mfSlug = slugifyFundTitle(hit.title);
+    const [etfRes, mfRes] = await Promise.allSettled([
+      growwNextData(`https://groww.in/etfs/${hit.search_id}`),
+      mfSlug
+        ? growwNextData(`https://groww.in/mutual-funds/${mfSlug}`)
+        : Promise.reject(new Error('No mutual-fund slug')),
+    ]);
+    if (etfRes.status !== 'fulfilled' || !etfRes.value?.etfData) {
+      throw new Error(`ETF page unavailable for ${sym}`);
+    }
+    const pp = etfRes.value;
+    const mf = mfRes.status === 'fulfilled' ? mfRes.value?.mfServerSideData || null : null;
+
+    const header = pp.etfData?.header || {};
+    const liveMap = pp.livePriceData && typeof pp.livePriceData === 'object' ? pp.livePriceData : {};
+    const live = liveMap[header.nseScriptCode] || liveMap[header.bseScriptCode] || liveMap[sym] || null;
+    const fund = pp.fundamentalsData || {};
+    const info = pp.etfInfoData || {};
+    const cat = pp.categoryReturnsData || {};
+    const perfMap = pp.performanceData?.exchangePricePerformancesMap || {};
+    const perf = perfMap.NSE || perfMap.BSE || null;
+    const mfStats = Array.isArray(mf?.return_stats) ? mf.return_stats[0] || {} : {};
+    const companyHeaders = pp.companyHeadersByIsin || {};
+    const rawPeers = Array.isArray(pp.etfPeersData?.peers) ? pp.etfPeersData.peers : [];
+
+    const foundationDate = info.foundationDate || null;
+    const foundedDate = foundationDate ? new Date(`${foundationDate}T00:00:00Z`) : null;
+    const validFounded = foundedDate && Number.isFinite(foundedDate.getTime()) ? foundedDate : null;
+    const years = validFounded ? Math.max(0.5, (Date.now() - validFounded.getTime()) / (365.25 * 86400000)) : null;
+    const foundedIn = validFounded ? validFounded.getUTCFullYear() : null;
+    const launchLabel = validFounded ? `${MONTHS[validFounded.getUTCMonth()]} ${foundedIn}` : null;
+
+    const abs1 = absoluteFromCagr(cat.return1Y, 1);
+    const abs3 = absoluteFromCagr(cat.return3Y, 3);
+    const abs5 = absoluteFromCagr(cat.return5Y, 5);
+    const absAll = absoluteFromCagr(cat.returnAll, years);
+    const catAbs1 = absoluteFromCagr(cat.categoryReturn1Y, 1);
+    const catAbs3 = absoluteFromCagr(cat.categoryReturn3Y, 3);
+    const catAbs5 = absoluteFromCagr(cat.categoryReturn5Y, 5);
+    const catAbsAll = absoluteFromCagr(cat.categoryReturnAll, years);
+
+    const peers = rawPeers
+      .map((p) => {
+        const h = companyHeaders[p?.isin] || {};
+        const lp = liveMap[h.nseScriptCode] || liveMap[h.bseScriptCode] || null;
+        return {
+          symbol: h.nseScriptCode || '',
+          name: h.displayName || h.shortName || '',
+          logoUrl: h.logoUrl || null,
+          exchange: h.isNseTradable === false ? 'BSE' : 'NSE',
+          ltp: numOrNull(lp?.ltp),
+          change: numOrNull(lp?.dayChange),
+          changePct: numOrNull(lp?.dayChangePerc),
+          return1Y: numOrNull(p?.return1Y),
+          isin: p?.isin || null,
+          searchId: h.searchId || p?.searchId || null,
+        };
+      })
+      .filter((p) => p.symbol);
+
+    const suggestedReturn =
+      numOrNull(mfStats.return10y) ??
+      numOrNull(mfStats.return5y) ??
+      numOrNull(cat.return5Y) ??
+      numOrNull(cat.return3Y) ??
+      numOrNull(cat.returnAll);
+
+    return {
+      source: 'groww',
+      symbol: sym,
+      exchange: 'NSE',
+      header: {
+        symbol: sym,
+        name: header.displayName || hit.title || sym,
+        logoUrl: header.logoUrl || null,
+        isin: header.isin || fund.isin || null,
+        exchange: 'NSE',
+        industry: header.industryName || null,
+      },
+      live: {
+        ltp: numOrNull(live?.ltp),
+        open: numOrNull(live?.open),
+        high: numOrNull(live?.high),
+        low: numOrNull(live?.low),
+        prevClose: numOrNull(live?.close),
+        change: numOrNull(live?.dayChange),
+        changePct: numOrNull(live?.dayChangePerc),
+        volume: numOrNull(live?.volume),
+        vwap: numOrNull(live?.vwapPrice),
+        upperCircuit: numOrNull(live?.highPriceRange),
+        lowerCircuit: numOrNull(live?.lowPriceRange),
+        week52High: numOrNull(live?.yearHighPrice ?? perf?.week52High),
+        week52Low: numOrNull(live?.yearLowPrice ?? perf?.week52Low),
+        totalBuyQty: numOrNull(live?.totalBuyQty),
+        totalSellQty: numOrNull(live?.totalSellQty),
+        marketCapCr: numOrNull(perf?.marketCap),
+        allTimeHigh: numOrNull(perf?.allTimeHigh),
+        allTimeLow: numOrNull(perf?.allTimeLow),
+        asOf: Number(live?.tsInMillis) > 1e12 ? new Date(Number(live.tsInMillis)).toISOString() : null,
+      },
+      returns: {
+        sinceLaunchPct: absAll,
+        launchLabel,
+        cagr: {
+          y1: numOrNull(cat.return1Y),
+          y3: numOrNull(cat.return3Y),
+          y5: numOrNull(cat.return5Y),
+          all: numOrNull(cat.returnAll),
+        },
+        absolute: { y1: abs1, y3: abs3, y5: abs5, all: absAll },
+        suggestedReturn,
+      },
+      about: {
+        name: header.displayName || hit.title || sym,
+        amc: info.amc || mf?.fund_house || null,
+        aumCrores: numOrNull(fund.aumInCrores ?? mf?.aum),
+        totalStocks: numOrNull(info.totalUnderlyingStocks),
+        foundedIn,
+        foundationDate,
+        risk: mfStats.risk || null,
+        manager:
+          (Array.isArray(info.fundManagers) ? info.fundManagers.filter(Boolean).join(', ') : '') ||
+          mf?.fund_manager ||
+          null,
+        category: info.category || mf?.category || null,
+        benchmark: info.benchmarkIndex || mf?.benchmark_name || null,
+        description: info.description || null,
+        isin: header.isin || fund.isin || null,
+        logoUrl: header.logoUrl || null,
+      },
+      keyMetrics: {
+        expenseRatio: numOrNull(fund.expenseRatio ?? mf?.expense_ratio),
+        inav: numOrNull(fund.nav),
+        peRatio: numOrNull(fund.peRatio),
+        pbRatio: numOrNull(fund.pbRatio),
+        trackingError: numOrNull(fund.trackingError),
+      },
+      benchmarking: {
+        columns: ['1Y', '3Y', '5Y', 'All'],
+        rows: [
+          {
+            key: 'etf',
+            label: sym,
+            kind: 'return',
+            y1: abs1,
+            y3: abs3,
+            y5: abs5,
+            all: absAll,
+          },
+          {
+            key: 'category',
+            label: 'Category Average',
+            kind: 'return',
+            y1: catAbs1,
+            y3: catAbs3,
+            y5: catAbs5,
+            all: catAbsAll,
+          },
+          {
+            key: 'rank',
+            label: 'Rank in Category',
+            kind: 'rank',
+            y1: numOrNull(cat.rank1Y) ?? numOrNull(mfStats.rank1yr),
+            y3: numOrNull(cat.rank3Y) ?? numOrNull(mfStats.rank3yr),
+            y5: numOrNull(cat.rank5Y) ?? numOrNull(mfStats.rank5yr),
+            all: numOrNull(cat.rankAll) ?? null,
+          },
+        ],
+      },
+      peers,
+      ts: new Date().toISOString(),
+    };
+  });
 }
 
 /* ---------------------------------- IPOs ---------------------------------- */

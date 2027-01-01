@@ -45,6 +45,7 @@ import { AddFundsScreen, WithdrawScreen } from './src/screens/FundScreens';
 // Trading
 import { ChartScreen, OptionChainScreen, OrderEntryScreen } from './src/screens/TradingScreens';
 import { StockDetailScreen } from './src/screens/StockDetailScreen';
+import { EtfDetailScreen } from './src/screens/EtfDetailScreen';
 import ProductDrawerScreen from './src/screens/ProductDrawerScreen';
 import {
   OrderConfirmedScreen,
@@ -95,7 +96,6 @@ import {
   IpoApplyScreen,
   MutualFundDetailScreen,
   SipSetupScreen,
-  EtfDetailScreen,
   FdBookingScreen,
   OfsScreen,
   StockSipScreen,

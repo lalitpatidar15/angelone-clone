@@ -8,6 +8,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  useWindowDimensions,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { globalStyles } from '../theme/styles';
@@ -31,7 +32,7 @@ import Text from '../components/AppText';
 /* -------------------------------------------------------------------------- */
 /*                            SHARED CHART HELPERS                            */
 /* -------------------------------------------------------------------------- */
-const RANGES = ['1D', '1W', '1M', '3M', '1Y', 'ALL'];
+const RANGES = ['1D', '1W', '1M', '3M', '1Y', '3Y', '5Y', 'ALL'];
 const CHART_TYPES = ['Candles', 'Hollow', 'Heikin Ashi', 'Line', 'Area', 'Baseline', 'Bar'];
 const OVERLAYS = ['SMA 20', 'EMA 50', 'VWAP', 'Bollinger'];
 const INDICATORS: { key: string; color: string }[] = [
@@ -250,17 +251,36 @@ const ptsToPath = (pts: { x: number; y: number }[]) =>
 /* -------------------------------------------------------------------------- */
 const ChartScreen = ({ navigation, route }: any) => {
   const params = route?.params || {};
-  const symbol: string = params.symbol || 'NIFTY';
+  const initialSymbol: string = params.symbol || 'NIFTY';
+  const [activeSymbol, setActiveSymbol] = useState(initialSymbol);
+  const symbol: string = activeSymbol;
+  const { height: screenH } = useWindowDimensions();
+  const { getQuote, indices } = useMarketData();
   const exchange: string =
-    params.exchange ||
+    (symbol === initialSymbol && params.exchange) ||
     (/^(NIFTY|NIFTY50|BANKNIFTY|SENSEX|FINNIFTY|MIDCPNIFTY)$/i.test(symbol) ? 'NSE • Index' : 'NSE • Equity');
-  const { getQuote } = useMarketData();
   const liveQuote = getQuote(symbol);
   const hasLiveQuote = !!(liveQuote && liveQuote.ltp > 0);
 
   const [range, setRange] = useState('1D');
   const [chartType, setChartType] = useState('Candles');
   const [selected, setSelected] = useState<string[]>(['SMA 20']);
+  const [showRanges, setShowRanges] = useState(false);
+  const [showStyle, setShowStyle] = useState(false);
+  const [showIndicators, setShowIndicators] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    setActiveSymbol(initialSymbol);
+  }, [initialSymbol]);
+
+  const tabSymbols = useMemo(() => {
+    const list = [initialSymbol];
+    for (const key of Object.keys(indices)) {
+      if (!list.includes(key)) list.push(key);
+    }
+    return list.slice(0, 4);
+  }, [initialSymbol, indices]);
   const [loadingCandles, setLoadingCandles] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -347,323 +367,248 @@ const ChartScreen = ({ navigation, route }: any) => {
   const stVal = hasSeries && active('Supertrend') ? calcSupertrend(series) : null;
   const hasSubPanel = hasSeries && (active('Volume') || !!rsiVal || !!macdVal || !!stochVal || !!stVal);
 
+  const panelHeight =
+    (showRanges ? 44 : 0) + (showStyle ? 44 : 0) + (showIndicators ? 88 : 0);
+  const chartHeight = Math.max(240, screenH - 306 - panelHeight);
+  const cycleChartType = () =>
+    setChartType(t => CHART_TYPES[(CHART_TYPES.indexOf(t) + 1) % CHART_TYPES.length]);
+  const orderPrice = hasLiveQuote ? fmtPrice(liveQuote!.ltp) : hasSeries ? fmtPrice(last.c) : '';
+
   return (
-    <SafeAreaView style={globalStyles.container}>
+    <SafeAreaView style={[globalStyles.container, { backgroundColor: '#0f131b' }]}>
       <StatusBar barStyle="light-content" />
 
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <AppIcon name="←" style={styles.backArrow} />
+      {/* Instrument tabs */}
+      <View style={styles.chartTopBar}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.chartBackBtn}>
+          <AppIcon name="arrowLeft" size={20} color={colors.text} />
         </TouchableOpacity>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.headerTitle}>{symbol}</Text>
-          <Text style={styles.headerSubtitle}>
-            {exchange}
-            {hasLiveQuote || usingLive ? ' • LIVE' : ''}
-          </Text>
-        </View>
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text style={styles.chartLtp}>
-            {hasLiveQuote ? fmtPrice(liveQuote!.ltp) : hasSeries ? fmtPrice(last.c) : '—'}
-          </Text>
-          {hasLiveQuote || hasSeries ? (
-            <Text style={[styles.chartChange, { color: up ? colors.success : colors.error }]}>
-              {up ? '+' : '-'}₹{Math.abs(chg).toFixed(2)} ({up ? '+' : '-'}
-              {Math.abs(chgPct).toFixed(2)}%)
-            </Text>
-          ) : (
-            <Text style={styles.chartChange}>—</Text>
-          )}
-        </View>
-      </View>
-
-      <View style={styles.quickRow}>
-        <TouchableOpacity
-          style={styles.quickBtn}
-          onPress={() => navigation.navigate('OptionChain', { symbol })}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <AppIcon name="link" size={14} color={colors.text} style={{ marginRight: 5 }} />
-            <Text style={styles.quickBtnText}>Option Chain</Text>
-          </View>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.quickBtn, styles.quickBtnHot]}
-          onPress={() => navigation.navigate('ScalperMode')}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <AppIcon name="zap" size={14} color="#f5c542" style={{ marginRight: 5 }} />
-            <Text style={[styles.quickBtnText, { color: '#f5c542' }]}>Scalper Mode</Text>
-          </View>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.quickBtn}
-          onPress={() => navigation.navigate('PriceAlert', { symbol })}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <AppIcon name="bell" size={14} color={colors.text} style={{ marginRight: 5 }} />
-            <Text style={styles.quickBtnText}>Alert</Text>
-          </View>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.hScroll}
-        style={{ flexGrow: 0 }}>
-        {RANGES.map(r => (
-          <TouchableOpacity
-            key={r}
-            style={[styles.rangeBtn, range === r && styles.rangeBtnActive]}
-            onPress={() => setRange(r)}>
-            <Text style={[styles.rangeText, range === r && styles.rangeTextActive]}>{r}</Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.hScroll}
-        style={{ flexGrow: 0 }}>
-        {CHART_TYPES.map(t => (
-          <TouchableOpacity
-            key={t}
-            style={[styles.typeChip, chartType === t && styles.typeChipActive]}
-            onPress={() => setChartType(t)}>
-            <Text style={[styles.typeChipText, chartType === t && styles.typeChipTextActive]}>{t}</Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 14 }}>
-        <View style={styles.chartCard}>
-          <View style={styles.chartCardHead}>
-            <Text style={styles.chartCardType}>{chartType}</Text>
-            <Text style={styles.chartCardMeta}>
-              TradingView · {tvSymbol} · {range}
-            </Text>
-          </View>
-
-          <TradingViewChart
-            symbol={symbol}
-            exchange={exchange}
-            range={range}
-            chartType={chartType}
-            indicators={selected}
-            height={CHART_H}
-          />
-
-          {!hasSeries && !loadingCandles && (
-            <View style={styles.chartDataNote}>
-              <Text style={styles.chartLoadingText}>
-                {chartError || 'Indicator data unavailable'}
-              </Text>
-              <TouchableOpacity onPress={() => setRetryKey(k => k + 1)}>
-                <Text style={styles.chartDataRetry}>RETRY</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {selected.length > 0 && (
-            <View style={styles.legendRow}>
-              {INDICATORS.filter(ind => active(ind.key)).map(ind => (
-                <View key={ind.key} style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: ind.color }]} />
-                  <Text style={styles.legendText}>{ind.key}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </View>
-
-        <View style={styles.indicatorHeadRow}>
-          <Text style={styles.indicatorHead}>Indicators</Text>
-          {selected.length > 0 && (
-            <TouchableOpacity onPress={() => setSelected([])}>
-              <Text style={styles.indicatorClear}>Clear all</Text>
-            </TouchableOpacity>
-          )}
-        </View>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.hScroll}
-          style={{ flexGrow: 0 }}>
-          {INDICATORS.map(ind => {
-            const on = active(ind.key);
+          contentContainerStyle={{ alignItems: 'center', paddingRight: 10 }}>
+          {tabSymbols.map(key => {
+            const q = getQuote(key);
+            const idx = indices[key];
+            const ltpVal = q?.ltp ?? idx?.value ?? null;
+            const chgVal = q?.change ?? idx?.change ?? null;
+            const pctVal = q?.change_pct ?? idx?.change_pct ?? null;
+            const tabUp = (chgVal ?? 0) >= 0;
+            const activeTab = key === symbol;
+            const title = idx?.name || key;
             return (
               <TouchableOpacity
-                key={ind.key}
-                style={[styles.indChip, on && { borderColor: ind.color, backgroundColor: '#1a2030' }]}
-                onPress={() => toggle(ind.key)}>
-                <View style={[styles.legendDot, { backgroundColor: ind.color, marginRight: 6 }]} />
-                <Text style={[styles.indChipText, on && { color: ind.color, fontWeight: 'bold' }]}>
-                  {ind.key}
-                </Text>
+                key={key}
+                style={[styles.instrumentTab, activeTab && styles.instrumentTabActive]}
+                onPress={() => setActiveSymbol(key)}
+                activeOpacity={0.85}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={styles.instrumentTabTitle} numberOfLines={1}>
+                    {title}
+                  </Text>
+                  {activeTab && tabSymbols.length > 1 ? (
+                    <TouchableOpacity
+                      style={{ marginLeft: 6, padding: 2 }}
+                      onPress={() => setActiveSymbol(initialSymbol)}>
+                      <AppIcon name="x" size={11} color={colors.secondaryText} />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
+                  <Text style={[styles.instrumentTabPrice, { color: tabUp ? '#2fd6a3' : '#f0575a' }]}>
+                    {ltpVal !== null ? fmtPrice(Number(ltpVal)) : '—'}
+                  </Text>
+                  <AppIcon
+                    name={tabUp ? 'arrowUp' : 'arrowDown'}
+                    size={9}
+                    color={tabUp ? '#2fd6a3' : '#f0575a'}
+                    style={{ marginLeft: 2 }}
+                  />
+                  <Text style={[styles.instrumentTabChange, { color: tabUp ? '#2fd6a3' : '#f0575a' }]}>
+                    {chgVal !== null ? `${chgVal >= 0 ? '+' : ''}${Number(chgVal).toFixed(2)}` : ''}
+                    {pctVal !== null ? ` (${pctVal >= 0 ? '+' : ''}${Number(pctVal).toFixed(2)}%)` : ''}
+                  </Text>
+                </View>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
+      </View>
 
-        {hasSubPanel && (
-          <View style={styles.indPanel}>
-            {active('Volume') && (
-              <View style={{ marginBottom: 12 }}>
-                <View style={styles.indHead}>
-                  <Text style={styles.indName}>Volume</Text>
-                  <Text style={styles.indValue}>{fmtOi(last.v)}</Text>
-                </View>
-                <View style={styles.volRow}>
-                  {series.map((c, i) => (
-                    <View
-                      key={i}
-                      style={{
-                        flex: 1,
-                        height: Math.max(2, ((Number(c.v) || 0) / maxVol) * 44),
-                        backgroundColor: c.c >= c.o ? 'rgba(38,166,154,0.75)' : 'rgba(239,83,80,0.75)',
-                        marginHorizontal: 0.3,
-                        borderRadius: 1,
-                      }}
-                    />
-                  ))}
-                </View>
-              </View>
-            )}
+      {/* Chart toolbar */}
+      <View style={styles.toolbarRow}>
+        <TouchableOpacity style={styles.toolbarItem} onPress={() => navigation.navigate('Search')}>
+          <AppIcon name="search" size={18} color={colors.text} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.toolbarItem, showRanges && styles.toolbarItemActive]}
+          onPress={() => setShowRanges(v => !v)}>
+          <Text style={styles.toolbarText}>{range}</Text>
+          <AppIcon name="chevronDown" size={10} color={colors.secondaryText} style={{ marginLeft: 3 }} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.toolbarItem, showStyle && styles.toolbarItemActive]}
+          onPress={() => setShowStyle(v => !v)}>
+          <AppIcon name="candles" size={17} color={colors.text} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.toolbarItem, showIndicators && styles.toolbarItemActive]}
+          onPress={() => setShowIndicators(v => !v)}>
+          <Text style={styles.toolbarFn}>ƒx</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.toolbarItem, showIndicators && styles.toolbarItemActive]}
+          onPress={() => setShowIndicators(v => !v)}>
+          <AppIcon name="grid" size={17} color={colors.text} />
+        </TouchableOpacity>
+        <View style={{ flex: 1 }} />
+        <TouchableOpacity
+          style={styles.toolbarItem}
+          onPress={() => navigation.navigate('OptionChain', { symbol })}>
+          <AppIcon name="charts" size={17} color={colors.text} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.toolbarItem} onPress={() => setReloadKey(k => k + 1)}>
+          <AppIcon name="refresh" size={16} color={colors.text} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.toolbarItem}
+          onPress={() => navigation.navigate('PriceAlert', { symbol })}>
+          <AppIcon name="sparkles" size={16} color={colors.text} />
+        </TouchableOpacity>
+      </View>
 
-            {rsiVal !== null && (
-              <View style={{ marginBottom: 12 }}>
-                <View style={styles.indHead}>
-                  <Text style={styles.indName}>RSI (14)</Text>
-                  <Text style={[styles.indValue, { color: rsiColor }]}>
-                    {rsiVal.toFixed(2)} · {rsiLabel}
+      {showRanges ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.hScroll}
+          style={styles.toolbarPanel}>
+          {RANGES.map(r => (
+            <TouchableOpacity
+              key={r}
+              style={[styles.rangeBtn, range === r && styles.rangeBtnActive]}
+              onPress={() => {
+                setRange(r);
+                setShowRanges(false);
+              }}>
+              <Text style={[styles.rangeText, range === r && styles.rangeTextActive]}>{r}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      ) : null}
+
+      {showStyle ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.hScroll}
+          style={styles.toolbarPanel}>
+          {CHART_TYPES.map(t => (
+            <TouchableOpacity
+              key={t}
+              style={[styles.typeChip, chartType === t && styles.typeChipActive]}
+              onPress={() => setChartType(t)}>
+              <Text style={[styles.typeChipText, chartType === t && styles.typeChipTextActive]}>{t}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      ) : null}
+
+      {showIndicators ? (
+        <View style={styles.indicatorPanel}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.hScroll}>
+            {INDICATORS.map(ind => {
+              const on = active(ind.key);
+              return (
+                <TouchableOpacity
+                  key={ind.key}
+                  style={[styles.indChip, on && { borderColor: ind.color, backgroundColor: '#1a2030' }]}
+                  onPress={() => toggle(ind.key)}>
+                  <View style={[styles.legendDot, { backgroundColor: ind.color, marginRight: 6 }]} />
+                  <Text style={[styles.indChipText, on && { color: ind.color, fontWeight: 'bold' }]}>
+                    {ind.key}
                   </Text>
-                </View>
-                <View style={styles.gaugeTrack}>
-                  <View
-                    style={[
-                      styles.gaugeZone,
-                      { left: 0, width: '30%', backgroundColor: 'rgba(38,166,154,0.3)' },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.gaugeZone,
-                      { right: 0, width: '30%', backgroundColor: 'rgba(239,83,80,0.3)' },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.gaugeMarker,
-                      { left: `${clampNum(rsiVal, 0, 100)}%`, backgroundColor: rsiColor },
-                    ]}
-                  />
-                </View>
-                <View style={styles.indHead}>
-                  <Text style={styles.gaugeTick}>0 · Oversold</Text>
-                  <Text style={styles.gaugeTick}>Overbought · 100</Text>
-                </View>
-              </View>
-            )}
-
-            {macdVal && (
-              <View style={styles.indBlock}>
-                <View style={styles.indHead}>
-                  <Text style={styles.indName}>MACD (12, 26, 9)</Text>
-                  <Text
-                    style={[
-                      styles.indValue,
-                      { color: macdVal.hist >= 0 ? colors.success : colors.error },
-                    ]}>
-                    {macdVal.hist >= 0 ? 'Bullish' : 'Bearish'} · Hist {macdVal.hist >= 0 ? '+' : ''}
-                    {macdVal.hist.toFixed(2)}
-                  </Text>
-                </View>
-                <Text style={styles.indSub}>
-                  MACD {macdVal.macd.toFixed(2)} · Signal {macdVal.signal.toFixed(2)}
-                </Text>
-              </View>
-            )}
-
-            {stochVal && (
-              <View style={styles.indBlock}>
-                <View style={styles.indHead}>
-                  <Text style={styles.indName}>Stochastic (14, 3)</Text>
-                  <Text
-                    style={[
-                      styles.indValue,
-                      {
-                        color:
-                          stochVal.k > 80
-                            ? '#ef5350'
-                            : stochVal.k < 20
-                            ? '#26a69a'
-                            : '#f5c542',
-                      },
-                    ]}>
-                    %K {stochVal.k.toFixed(1)} · %D {stochVal.d.toFixed(1)}
-                  </Text>
-                </View>
-                <Text style={styles.indSub}>
-                  {stochVal.k > 80
-                    ? 'Overbought zone — momentum may cool off'
-                    : stochVal.k < 20
-                    ? 'Oversold zone — watch for a bounce'
-                    : 'Neutral zone — no extreme reading'}
-                </Text>
-              </View>
-            )}
-
-            {stVal && (
-              <View style={styles.indBlock}>
-                <View style={styles.indHead}>
-                  <Text style={styles.indName}>Supertrend (10, 3)</Text>
-                  <Text
-                    style={[styles.indValue, { color: stVal.bull ? colors.success : colors.error }]}>
-                    {stVal.bull ? 'Bullish · Buy' : 'Bearish · Sell'}
-                  </Text>
-                </View>
-                <Text style={styles.indSub}>
-                  Stop-loss level {fmtPrice(stVal.stop)} · ATR(10) {stVal.atr.toFixed(2)}
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
-
-        <View style={styles.infoGrid}>
-          <View style={styles.infoCell}>
-            <Text style={styles.infoLabel}>Open</Text>
-            <Text style={styles.infoValue}>{hasLiveQuote || hasSeries ? fmtPrice(infoOpen) : '—'}</Text>
-          </View>
-          <View style={styles.infoCell}>
-            <Text style={styles.infoLabel}>High</Text>
-            <Text style={styles.infoValue}>{hasLiveQuote || hasSeries ? fmtPrice(infoHigh) : '—'}</Text>
-          </View>
-          <View style={styles.infoCell}>
-            <Text style={styles.infoLabel}>Low</Text>
-            <Text style={styles.infoValue}>{hasLiveQuote || hasSeries ? fmtPrice(infoLow) : '—'}</Text>
-          </View>
-          <View style={styles.infoCell}>
-            <Text style={styles.infoLabel}>Prev Close</Text>
-            <Text style={styles.infoValue}>{hasLiveQuote || hasSeries ? fmtPrice(infoPrevClose) : '—'}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+          <View style={styles.indicatorReadoutRow}>
+            <Text style={styles.indicatorReadout}>
+              {selected.length ? selected.join(' · ') : 'No indicators selected'}
+            </Text>
+            {selected.length > 0 ? (
+              <TouchableOpacity onPress={() => setSelected([])}>
+                <Text style={styles.indicatorClear}>Clear</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
-      </ScrollView>
+      ) : null}
 
-      <View style={styles.footer}>
-        <TouchableOpacity
-          style={[styles.btn, styles.buyBtn]}
-          onPress={() =>
-            navigation.navigate('OrderEntry', { side: 'BUY', symbol, price: hasLiveQuote ? fmtPrice(liveQuote!.ltp) : hasSeries ? fmtPrice(last.c) : '' })
-          }>
-          <Text style={styles.btnText}>BUY</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.btn, styles.sellBtn]}
-          onPress={() =>
-            navigation.navigate('OrderEntry', { side: 'SELL', symbol, price: hasLiveQuote ? fmtPrice(liveQuote!.ltp) : hasSeries ? fmtPrice(last.c) : '' })
-          }>
-          <Text style={styles.btnText}>SELL</Text>
-        </TouchableOpacity>
+      {/* TradingView chart fills the rest of the screen like the reference */}
+      <View style={{ flex: 1, backgroundColor: '#11151d' }}>
+        <TradingViewChart
+          key={`${symbol}-${reloadKey}`}
+          symbol={symbol}
+          exchange={exchange}
+          range={range}
+          chartType={chartType}
+          indicators={selected}
+          height={chartHeight}
+        />
+        {!hasSeries && !loadingCandles ? (
+          <View style={styles.chartNotice}>
+            <Text style={styles.chartLoadingText}>{chartError || 'Indicator data unavailable'}</Text>
+            <TouchableOpacity onPress={() => setRetryKey(k => k + 1)}>
+              <Text style={styles.chartDataRetry}>RETRY</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Bottom Trade / Orders / Positions pills + BUY/SELL */}
+      <View style={styles.chartBottomBar}>
+        <View style={styles.bottomTabsRow}>
+          <TouchableOpacity
+            style={[styles.bottomTabPill, styles.bottomTabPillActive]}
+            onPress={() => navigation.navigate('OrderEntry', { side: 'BUY', symbol, price: orderPrice })}>
+            <Text style={[styles.bottomTabText, styles.bottomTabTextActive]}>Trade</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.bottomTabPill}
+            onPress={() => navigation.navigate('Main', { screen: 'Orders' })}>
+            <Text style={styles.bottomTabText}>Open Orders</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.bottomTabPill}
+            onPress={() => navigation.navigate('Main', { screen: 'Portfolio' })}>
+            <Text style={styles.bottomTabText}>Positions</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.bottomMore}
+            onPress={() => navigation.navigate('OptionChain', { symbol })}>
+            <AppIcon name="ellipsis" size={18} color={colors.text} />
+          </TouchableOpacity>
+        </View>
+        <View style={styles.chartTradeButtons}>
+          <TouchableOpacity
+            style={[styles.chartTradeBtn, styles.chartBuyBtn]}
+            onPress={() =>
+              navigation.navigate('OrderEntry', { side: 'BUY', symbol, price: orderPrice })
+            }>
+            <Text style={styles.chartTradeText}>BUY</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.chartTradeBtn, styles.chartSellBtn]}
+            onPress={() =>
+              navigation.navigate('OrderEntry', { side: 'SELL', symbol, price: orderPrice })
+            }>
+            <Text style={styles.chartTradeText}>SELL</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -1406,6 +1351,130 @@ const styles = StyleSheet.create({
   headerSubtitle: { color: colors.secondaryText, fontSize: 10, marginTop: 2 },
 
   /* Chart */
+  chartTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 10,
+    paddingRight: 4,
+    paddingTop: 6,
+    paddingBottom: 8,
+    backgroundColor: '#0f131b',
+  },
+  chartBackBtn: { paddingHorizontal: 6, paddingVertical: 4, marginRight: 4 },
+  instrumentTab: {
+    minWidth: 132,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginRight: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#242b38',
+    backgroundColor: '#151a23',
+  },
+  instrumentTabActive: { borderColor: '#3d4558', backgroundColor: '#1c2230' },
+  instrumentTabTitle: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  instrumentTabPrice: { fontSize: 11.5, fontWeight: '700' },
+  instrumentTabChange: { fontSize: 10, marginLeft: 4 },
+
+  toolbarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: '#0f131b',
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: '#1c222d',
+  },
+  toolbarItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 34,
+    height: 32,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    marginRight: 2,
+  },
+  toolbarItemActive: { backgroundColor: '#1e2635' },
+  toolbarText: { color: colors.text, fontSize: 11.5, fontWeight: '600' },
+  toolbarFn: { color: colors.text, fontSize: 12.5, fontWeight: '700', fontStyle: 'italic' },
+  toolbarPanel: {
+    flexGrow: 0,
+    backgroundColor: '#0f131b',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1c222d',
+  },
+  indicatorPanel: {
+    backgroundColor: '#0f131b',
+    paddingTop: 8,
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1c222d',
+  },
+  indicatorReadoutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginTop: 6,
+  },
+  indicatorReadout: { color: colors.secondaryText, fontSize: 10.5, flex: 1 },
+  chartNotice: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(20, 25, 34, 0.92)',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  chartBottomBar: {
+    backgroundColor: '#0f131b',
+    borderTopWidth: 1,
+    borderTopColor: '#1f2633',
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    paddingBottom: 10,
+  },
+  bottomTabsRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
+  bottomTabPill: {
+    paddingHorizontal: 14,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#181d27',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  bottomTabPillActive: { backgroundColor: '#233052' },
+  bottomTabText: { color: colors.secondaryText, fontSize: 11.5, fontWeight: '600' },
+  bottomTabTextActive: { color: '#7c9bff' },
+  bottomMore: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#181d27',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chartTradeButtons: { flexDirection: 'row' },
+  chartTradeBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chartBuyBtn: { backgroundColor: '#22b79b', marginRight: 6 },
+  chartSellBtn: { backgroundColor: '#ff5a5f', marginLeft: 6 },
+  chartTradeText: { color: '#0b1412', fontSize: 13.5, fontWeight: 'bold' },
+
   chartLtp: { color: colors.text, fontSize: 14, fontWeight: 'bold' },
   chartChange: { color: colors.success, fontSize: 10, marginTop: 2 },
   quickRow: { flexDirection: 'row', paddingHorizontal: 16, marginBottom: 10 },

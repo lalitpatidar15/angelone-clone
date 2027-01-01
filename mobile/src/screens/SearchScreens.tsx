@@ -23,6 +23,7 @@ import { useStockLists, useIndexList } from '../store/useStockLists';
 import AppIcon from '../components/Icon';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Text from '../components/AppText';
+import { openInstrumentDetail } from '../utils/instrumentNav';
 
 /* -------------------------------------------------------------------------- */
 /*                                  SEARCH                                    */
@@ -237,12 +238,13 @@ const SearchScreen = ({ navigation, route }: any) => {
                 key={s.symbol}
                 style={styles.resultRow}
                 onPress={() =>
-                  navigation.navigate('StockDetail', {
+                  openInstrumentDetail(navigation, {
                     symbol: s.symbol,
                     exchange: s.exchange,
                     price: s.price,
                     change: s.change,
                     up: s.up,
+                    name: s.name,
                   })
                 }>
                 <View style={styles.resultIcon}>
